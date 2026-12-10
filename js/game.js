@@ -31,6 +31,7 @@ const dom = {
   popups: $("popups"),
   gauge: $("gauge"),
   gaugeArc: $("gaugeArc"),
+  frontTarget: $("frontTarget"),
   seatTags: $("seatTags"),
   tagFront: $("tagFront"),
   tagBack: $("tagBack"),
@@ -49,6 +50,7 @@ const dom = {
   cashChip: $("cashChip"),
   hudCash: $("hudCash"),
   mirrorCanvas: $("mirrorCanvas"),
+  profPill: $("profPill"),
   muteHudBtn: $("muteHudBtn"),
   useQuestionBtn: $("useQuestionBtn"),
   badgeScapegoat: $("badgeScapegoat"),
@@ -85,6 +87,12 @@ const dom = {
   endProfMeta: $("endProfMeta"),
   toast: $("toast"),
   errBox: $("errBox"),
+};
+
+const PROF_PILL_TEXT = {
+  hothead: "🔥 다혈질",
+  crybaby: "😢 소심·울보",
+  wig: "🕶️ 가발 주의!",
 };
 
 // 아이패드 사파리 디버그 안전망 (평소 숨김)
@@ -261,6 +269,7 @@ function initTitleScreen() {
   dom.endingScreen.classList.add("hidden");
   dom.scope.classList.add("hidden");
   dom.wigQteOverlay.classList.add("hidden");
+  dom.frontTarget.classList.add("hidden");
   updateChallengeBanner();
   syncMuteButtons();
 }
@@ -345,6 +354,8 @@ function updateHud(force = false) {
   setClass(dom.clockChip, "clock", "spurt", state.isSpurt);
   setText(dom.hudStrands, "strands", String(state.pulledCount));
   setText(dom.hudCash, "cash", formatCash(state.cash));
+  setText(dom.profPill, "profPill", PROF_PILL_TEXT[state.prof.id] || "");
+  setClass(dom.profPill, "profPill", "wig", state.prof.id === "wig");
   setClass(dom.earlyNegoBtn, "nego", "hidden", !(state.pulledCount >= EARLY_NEGO_MIN && state.phase === "PLAYING"));
   setClass(dom.useQuestionBtn, "q", "hidden", state.items.question <= 0);
   setClass(dom.badgeScapegoat, "goat", "hidden", state.items.scapegoat <= 0);
@@ -399,6 +410,16 @@ function updateProjectedUI() {
     dom.lockRing.className = `lock-ring l-${g}`;
   } else {
     dom.lockRing.classList.add("hidden");
+  }
+  // 앞자리 조준 링
+  if (state.phase === "PLAYING" && state.seat === "front" && !scene3D.pull.active && !state.hiding && !eta.open && a.hover) {
+    dom.frontTarget.classList.remove("hidden");
+    const tx = a.hover.x * 0.35 + a.hover.tx * 0.65;
+    const ty = a.hover.y * 0.35 + a.hover.ty * 0.65;
+    _pos(dom.frontTarget, tx, ty);
+    dom.frontTarget.className = `front-target ft-${a.hover.grade}`;
+  } else if (!dom.frontTarget.classList.contains("hidden")) {
+    dom.frontTarget.classList.add("hidden");
   }
 }
 
@@ -545,6 +566,7 @@ function triggerCaught(forcedEndingId = null) {
   state.phase = "CAUGHT_CINEMATIC";
   dom.scope.classList.add("hidden");
   dom.gauge.classList.add("hidden");
+  dom.frontTarget.classList.add("hidden");
   dom.edge.className = "edge watch";
   eta.hide();
   scene3D.playCaught(endingId);
@@ -580,6 +602,7 @@ function triggerEnding(endingId, gradeOverride = null) {
   dom.wigQteOverlay.classList.add("hidden");
   dom.scope.classList.add("hidden");
   dom.gauge.classList.add("hidden");
+  dom.frontTarget.classList.add("hidden");
   dom.playHud.classList.add("hidden");
   dom.edge.className = "edge";
   dom.app.classList.remove("hint-drag");
@@ -764,6 +787,10 @@ dom.glCanvas.addEventListener("pointerdown", (e) => {
   }
 
   if (state.seat === "front") {
+    if (input.type !== "mouse") {
+      input.hoverX = -1;
+      input.hoverY = -1;
+    }
     const radius = input.type === "mouse" ? 54 : 78;
     const s = scene3D.pickStrandScreen(e.clientX, e.clientY, radius);
     if (!s) return;
@@ -772,7 +799,13 @@ dom.glCanvas.addEventListener("pointerdown", (e) => {
     scene3D.setHoverStrand(s);
     scene3D.beginPull(s);
     scene3D.pullToScreen(e.clientX, e.clientY);
-    sound.stretch(0.05);
+    if (s.grade === "pin") {
+      sound.pinWarn();
+      const rw = scene3D.strandRootWorld(s, new scene3D.camera.position.constructor());
+      scene3D.popups.spawn(rw, "⚠️ 가발핀!", "pin");
+    } else {
+      sound.stretch(0.05);
+    }
     try {
       dom.glCanvas.setPointerCapture(e.pointerId);
     } catch (_) {}
@@ -787,8 +820,14 @@ dom.glCanvas.addEventListener("pointerdown", (e) => {
 dom.glCanvas.addEventListener("pointermove", (e) => {
   const x = e.clientX;
   const y = e.clientY;
-  input.hoverX = x;
-  input.hoverY = y;
+  input.type = e.pointerType || input.type;
+  if (input.type === "mouse") {
+    input.hoverX = x;
+    input.hoverY = y;
+  } else {
+    input.hoverX = -1;
+    input.hoverY = -1;
+  }
   if (state.phase === "SEAT_SELECT") {
     scene3D.hoverSeat = scene3D.pickSeat(x, y);
     dom.glCanvas.style.cursor = scene3D.hoverSeat ? "pointer" : "";
@@ -832,6 +871,11 @@ function endPointer(e) {
 }
 dom.glCanvas.addEventListener("pointerup", endPointer);
 dom.glCanvas.addEventListener("pointercancel", endPointer);
+dom.glCanvas.addEventListener("pointerleave", () => {
+  input.hoverX = -1;
+  input.hoverY = -1;
+  scene3D.setHoverStrand(null);
+});
 dom.glCanvas.addEventListener("lostpointercapture", (e) => {
   if (input.pointerId === e.pointerId) endPointer({ pointerId: e.pointerId, type: "pointercancel" });
 });
@@ -844,7 +888,7 @@ document.addEventListener("visibilitychange", () => {
 
 // 앞자리 마우스 호버: 매 프레임 가장 가까운 가닥 하이라이트
 function updateHover() {
-  if (state.phase !== "PLAYING" || state.hiding) {
+  if (state.phase !== "PLAYING" || state.hiding || eta.open) {
     scene3D.setHoverStrand(null);
     scene3D.ipadHover = false;
     return;
@@ -1109,6 +1153,14 @@ function frame(ts) {
     scene3D.updateIpadTexture(eta.getIpadPreviewSummary(), state.warnStage);
   }
   updateHover();
+  sound.setBgmMood({
+    phase: state.phase,
+    warnStage: state.warnStage,
+    isFakeTurn: state.isFakeTurn,
+    isSpurt: state.isSpurt,
+    etaOpen: eta.open,
+    wigOff: state.wigOff,
+  });
   scene3D.update(dt, gdt, state);
 
   if (state.phase === "PLAYING" || state.phase === "WIG_QTE") {
@@ -1155,6 +1207,9 @@ window.__GAME__ = {
     hiddenPerfectCover: state.hiddenPerfectCover,
     audio: sound.ctx ? sound.ctx.state : "none",
     popLoaded: !!sound.popBuf,
+    bgmLoaded: !!sound.bgmBuf,
+    bgmPlaying: !!sound.bgmSource,
+    wigOff: state.wigOff,
     anchors: scene3D.getAnchors(),
   }),
   // 화면에 보이는 가닥 하나의 화면 좌표 (뿌리 x,y / 끝 tx,ty)

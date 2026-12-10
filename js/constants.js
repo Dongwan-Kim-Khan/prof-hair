@@ -8,7 +8,7 @@ export const OVERTIME_CHANCE = 0.35;      // 연장 수업 발동 확률
 export const TARGET_STRANDS = 50;         // 총 50가닥 (무적발 완주 시 대학원 납치)
 export const EARLY_NEGO_MIN = 10;         // 조기 협상 최소 가닥
 export const TUITION_GOAL = 500000;       // 에타 벼락부자 휴학 목표 금액
-export const WIG_QTE_LIMIT = 0.85;        // 가발 다시 씌우기 제한 시간 (0.8초 판정 여유 포함)
+export const WIG_QTE_LIMIT = 1.0;        // 가발 다시 씌우기 제한 시간 (1.0초)
 
 export const HAIR_GRADES = {
   normal: {
@@ -74,7 +74,7 @@ export const PROFESSORS = {
     priceMult: 1.35,
     grayCount: 4,
     goldCount: 2,
-    pinCount: 1,
+    pinCount: 0,
     caughtEnding: "window_throw",
   },
   crybaby: {
@@ -97,7 +97,7 @@ export const PROFESSORS = {
     priceMult: 1.0,
     grayCount: 14,
     goldCount: 2,
-    pinCount: 1,
+    pinCount: 0,
     caughtEnding: "cry_cancel",
   },
   wig: {
@@ -105,7 +105,7 @@ export const PROFESSORS = {
     name: "의심병·가발 교수님",
     badge: "🕶️ 의심병·가발 · 훼이크 주의",
     hint: "뒤돌아보는 척 훼이크와 정수리 가발 고정핀 주의!",
-    chalkLine: "※ 정수리 보지 마시오 ※",
+    chalkLine: "※ 가발 절대 아님 ※",
     chalkSub: "뒷자리도 다 보인다… 아마도",
     difficulty: "중",
     jacketColor: 0x2d323e,
@@ -120,7 +120,7 @@ export const PROFESSORS = {
     priceMult: 1.15,
     grayCount: 6,
     goldCount: 2,
-    pinCount: 5,
+    pinCount: 3,
     caughtEnding: "wig_suspend",
   },
 };
@@ -145,7 +145,7 @@ export const SHOP_ITEMS = [
     name: "고급 핀셋",
     icon: "🥢",
     price: 70000,
-    desc: "가발 고정핀이 빨갛게 보임",
+    desc: "가발핀 빨간 경고 · 황금/새치 정밀 조준",
   },
 ];
 
@@ -197,7 +197,7 @@ export const ENDINGS = {
     stampColor: "#9333ea",
     quote: "\"자네… 보았군. 교무처에서 보세.\"",
     sub: "가발 고정핀을 건드려 정수리 비밀이 만천하에 드러났습니다.",
-    hint: "가발 고정핀을 건드린 뒤 0.8초 안에 못 덮음",
+    hint: "가발 고정핀을 건드린 뒤 1초 안에 못 덮음",
     good: false,
   },
   grad_kidnap: {

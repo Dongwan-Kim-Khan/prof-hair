@@ -469,6 +469,25 @@ export function makeProfessor() {
   const hairpiece = new THREE.Group();
   head.add(hairpiece);
 
+  // 가발 이음새 띠 (가발 교수님 전용: 뒤통수 아래 경계에 살짝 들뜬 가발 테두리 + 두피 틈)
+  const wigSeam = new THREE.Group();
+  wigSeam.rotation.x = -Math.atan2(0.78, 0.63);
+  const scalpRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.306, 0.011, 6, 28, Math.PI * 1.1),
+    toyMat(0xf8d7bb, { roughness: 0.45 })
+  );
+  scalpRim.rotation.z = -Math.PI * 1.05;
+  scalpRim.position.z = 0.065;
+  const capRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.320, 0.016, 6, 28, Math.PI * 1.1),
+    toyMat(0x111218, { roughness: 0.5 })
+  );
+  capRim.rotation.z = -Math.PI * 1.05;
+  capRim.position.z = 0.088;
+  wigSeam.add(scalpRim, capRim);
+  wigSeam.visible = false;
+  hairpiece.add(wigSeam);
+
   // 정수리 반짝 (뽑힐수록 진해짐)
   const shine = new THREE.Group();
   shine.position.set(0.04, 0.22, 0.12);
@@ -502,6 +521,7 @@ export function makeProfessor() {
     armR,
     armL,
     hairpiece,
+    wigSeam,
     shine,
     warnMark,
     face,

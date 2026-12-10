@@ -37,6 +37,7 @@ const P = {
   sparkle: [0.6, 0, 1800, 0, 0.04, 0.2, 0, 1, 0, 0, 600, 0.05, 0.07, 0, 0, 0, 0.06, 0.6],
   trombone: [0.6, 0, 233, 0.04, 0.3, 0.2, 2, 1.4, -0.6, 0, 0, 0, 0.1, 0, 3, 0, 0, 0.6, 0, 0.25, -900],
   miss: [0.6, 0.04, 300, 0.01, 0.04, 0.2, 0, 1.6, -18, 0, 0, 0, 0, 0, 0, 0, 0, 0.8],
+  pinWarn: [0.95, 0.04, 1850, 0.002, 0.06, 0.14, 3, 1.8, -14, 0, 320, 0.04, 0.03, 0.9, 18, 0.1, 0, 0.75, 0, 0.3, 1800],
 };
 
 export class SoundEngine {
@@ -47,6 +48,12 @@ export class SoundEngine {
     this.unlocked = false;
     this.cache = {};
     this.popBuf = null;
+    this.bgmBuf = null;
+    this.bgmSource = null;
+    this.bgmGain = null;
+    this.bgmFilter = null;
+    this._bgmMood = { phase: "TITLE", warnStage: "writing", isFakeTurn: false, isSpurt: false, etaOpen: false, wigOff: false };
+    this._bgmTarget = { gain: -1, rate: -1, cutoff: -1 };
     this.master = null;
     this.ready = this._load();
   }
@@ -66,7 +73,7 @@ export class SoundEngine {
       this.cache.bell = this._mixNotes([659.25, 523.25, 587.33, 392.0], 0.26, 0.9);
       this.cache.chordGood = this._mixNotes([523.25, 659.25, 783.99, 1046.5], 0.08, 0.7);
       this.cache.ssr = this._mixNotes([987.77, 1318.51, 1567.98, 1975.53], 0.055, 0.45);
-      await this._loadPop();
+      await Promise.all([this._loadPop(), this._loadBgm()]);
     } catch (e) {
       this.Z = null;
     }
@@ -94,6 +101,103 @@ export class SoundEngine {
     });
   }
 
+  _loadBgm() {
+    return new Promise((resolve) => {
+      try {
+        fetch("assets/bgm.mp3")
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((ab) => {
+            if (!ab || !this.ctx) return resolve();
+            const done = (buf) => {
+              this.bgmBuf = buf;
+              if (this.ctx && this.ctx.state === "running") this._ensureBgmStarted();
+              resolve();
+            };
+            const p = this.ctx.decodeAudioData(ab, done, () => resolve());
+            if (p && p.catch) p.catch(() => resolve());
+          })
+          .catch(() => resolve());
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  _ensureBgmStarted() {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmBuf || this.bgmSource || ctx.state !== "running") return;
+    try {
+      if (!this.bgmGain) {
+        this.bgmGain = ctx.createGain();
+        this.bgmGain.gain.value = 0;
+        this.bgmFilter = ctx.createBiquadFilter();
+        this.bgmFilter.type = "lowpass";
+        this.bgmFilter.frequency.value = 12000;
+        this.bgmFilter.Q.value = 0.7;
+        this.bgmGain.connect(this.bgmFilter).connect(ctx.destination);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.bgmBuf;
+      src.loop = true;
+      src.connect(this.bgmGain);
+      src.onended = () => {
+        if (this.bgmSource === src) this.bgmSource = null;
+      };
+      src.start(0);
+      this.bgmSource = src;
+      this._bgmTarget = { gain: -1, rate: -1, cutoff: -1 };
+      this._applyBgmMood();
+    } catch (_) {}
+  }
+
+  setBgmMood(mood) {
+    this._bgmMood = mood || this._bgmMood;
+    if (this.ctx && this.ctx.state === "running" && this.bgmBuf && !this.bgmSource) {
+      this._ensureBgmStarted();
+    }
+    this._applyBgmMood();
+  }
+
+  _applyBgmMood() {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmGain || !this.bgmFilter || !this.bgmSource) return;
+    const m = this._bgmMood;
+    let gain = 0.16;
+    let rate = 1.0;
+    let cutoff = 12000;
+    if (this.muted || m.wigOff || m.phase === "WIG_QTE" || m.phase === "CAUGHT_CINEMATIC" || m.phase === "ENDING") {
+      gain = 0;
+      cutoff = 12000;
+      rate = 1.0;
+    } else if (m.phase === "PLAYING") {
+      rate = m.isSpurt ? 1.12 : 1.0;
+      if (m.warnStage === "alert" || (m.warnStage === "watch" && !m.isFakeTurn)) {
+        gain = 0.06;
+        cutoff = 650;
+      } else if (m.etaOpen) {
+        gain = 0.13;
+        cutoff = 1100;
+      } else {
+        gain = 0.24;
+        cutoff = 16000;
+      }
+    }
+    const now = ctx.currentTime;
+    const prev = this._bgmTarget;
+    if (prev.gain !== gain) {
+      prev.gain = gain;
+      this.bgmGain.gain.setTargetAtTime(gain, now, gain === 0 ? 0.08 : 0.14);
+    }
+    if (prev.cutoff !== cutoff) {
+      prev.cutoff = cutoff;
+      this.bgmFilter.frequency.setTargetAtTime(cutoff, now, 0.12);
+    }
+    if (prev.rate !== rate) {
+      prev.rate = rate;
+      this.bgmSource.playbackRate.setTargetAtTime(rate, now, 0.2);
+    }
+  }
+
   // 종소리처럼 여러 음을 하나의 버퍼로 섞는다
   _mixNotes(freqs, gap, dur) {
     const sr = this.Z.sampleRate;
@@ -118,7 +222,19 @@ export class SoundEngine {
     if (!ctx) {
       // 모듈이 아직이면 로드 후 한 번 더 시도
       this.ready.then(() => {
-        if (this.ctx && this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+        if (!this.ctx) return;
+        let p2 = null;
+        if (this.ctx.state !== "running") {
+          try {
+            p2 = this.ctx.resume();
+          } catch (_) {}
+        }
+        return waitUpTo(p2, 700).then(() => {
+          if (this.ctx && this.ctx.state === "running") {
+            this.unlocked = true;
+            this._ensureBgmStarted();
+          }
+        });
       });
       return Promise.resolve(false);
     }
@@ -134,15 +250,19 @@ export class SoundEngine {
       try {
         p = ctx.resume();
       } catch (_) {}
+    } else {
+      this._ensureBgmStarted();
     }
     return waitUpTo(p, 700).then(() => {
       this.unlocked = ctx.state === "running";
+      if (this.unlocked) this._ensureBgmStarted();
       return this.unlocked;
     });
   }
 
   toggleMute() {
     this.muted = !this.muted;
+    this._applyBgmMood();
     return this.muted;
   }
 
@@ -260,6 +380,11 @@ export class SoundEngine {
   wigRip() {
     this._play("rip", 1, 1, 0.03);
     this._play("thud", 0.6, 2.2, 0.02);
+  }
+
+  pinWarn() {
+    this._play("pinWarn", 1, 1, 0.05);
+    this._play("clack", 0.55, 1.9, 0.04, 0, 0.05);
   }
 
   wigCover() {

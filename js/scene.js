@@ -51,13 +51,16 @@ const IS_TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coars
 // 배치 상수
 const PROF_POS = new THREE.Vector3(0, 0.12, -4.65);
 const FRONT_DESK = new THREE.Vector3(0, 0, -3.1);
-const BACK_DESK = new THREE.Vector3(3.3, 0, 2.6);
+const BACK_DESK = new THREE.Vector3(1.65, 0, 2.6);
 const SUN_DIR = new THREE.Vector3(1.0, -0.72, -0.32).normalize();
 const DESK_TOP_Y = 0.79;
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
+const _v4 = new THREE.Vector3();
+const _v5 = new THREE.Vector3();
+const _v6 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _e1 = new THREE.Euler();
@@ -609,7 +612,7 @@ export class ClassroomScene {
     const zs = [-3.1, -1.3, 0.5, 2.6];
     const shirts = [0x3b82c4, 0xe25b45, 0x5aa469, 0xf2b53c, 0x8e6cc4, 0x2fa3a8, 0xe07aa0, 0x5c6b7a, 0xf08c3a];
     const hairs = [0x2a2420, 0x3b2a1e, 0x1a1a1f, 0x6b4a2e, 0x2d2230];
-    const empty = new Set(["1.65,2.6", "-3.3,2.6", "0,0.5", "-3.3,-1.3"]);
+    const empty = new Set(["3.3,2.6", "-3.3,2.6", "0,0.5", "-3.3,-1.3"]);
     this.students = [];
     let si = 0;
     for (const z of zs) {
@@ -697,7 +700,7 @@ export class ClassroomScene {
       normal: new THREE.MeshStandardMaterial({ color: 0x24252b, roughness: 0.38, metalness: 0.05 }),
       gray: new THREE.MeshStandardMaterial({ color: 0xeef2f7, roughness: 0.32, emissive: 0x6b7f99, emissiveIntensity: 0.18 }),
       gold: new THREE.MeshStandardMaterial({ color: 0xffc83d, roughness: 0.22, metalness: 0.45, emissive: 0xc77a00, emissiveIntensity: 0.75 }),
-      pin: new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.25, metalness: 0.8, emissive: 0x000000 }),
+      pin: new THREE.MeshStandardMaterial({ color: 0xe8eef5, roughness: 0.14, metalness: 0.92, emissive: 0x3b4859, emissiveIntensity: 0.38 }),
     };
     this.hairHl = {};
     for (const [k, m] of Object.entries(this.hairMats)) {
@@ -713,13 +716,16 @@ export class ClassroomScene {
     }
     this.goldGeo = makeCurlGeometry({ length: 0.21, curl: 2.2, radius: 0.0155, twist: 1, seed: 9 });
     // 실핀 지오메트리
-    const pinG = new THREE.BoxGeometry(0.012, 0.012, 0.1);
+    const pinG = new THREE.BoxGeometry(0.016, 0.014, 0.11);
     this.pinGeo = pinG;
 
     // 머리숱 패치 (인스턴스 1회 드로우)
     this.patchGeo = new THREE.SphereGeometry(1, 9, 6);
     this.patchMat = new THREE.MeshStandardMaterial({ color: 0x24252b, roughness: 0.62, flatShading: true });
     this.strands = [];
+    this.pickableMeshes = [];
+    this._wigDetached = false;
+    this._wigTweening = false;
 
     // 정수리 반짝
     this.shineSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.glint, color: 0xfff6d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
@@ -731,9 +737,13 @@ export class ClassroomScene {
 
   _rebuildHair(profCfg) {
     const hp = this.prof.hairpiece;
-    while (hp.children.length) hp.remove(hp.children[0]);
+    for (let i = hp.children.length - 1; i >= 0; i--) {
+      if (hp.children[i] !== this.prof.wigSeam) hp.remove(hp.children[i]);
+    }
+    if (this.prof.wigSeam && this.prof.wigSeam.parent !== hp) hp.add(this.prof.wigSeam);
     if (this.patches) this.patches.dispose?.();
     this.strands = [];
+    this.pickableMeshes = [];
     this.hoverStrand = null;
 
     const grades = [];
@@ -757,16 +767,41 @@ export class ClassroomScene {
       const phi = i * golden;
       dirs.push(new THREE.Vector3(r * Math.cos(phi), r * Math.sin(phi), z).applyQuaternion(qAxis).normalize());
     }
-    // 금색 = 가장 높은(정수리) 방향
-    const order = dirs.map((d, i) => i).sort((a, b) => dirs[b].y - dirs[a].y);
     const gradeOf = new Array(total).fill(null);
-    for (let g = 0; g < profCfg.goldCount; g++) gradeOf[order[g * 2]] = "gold";
-    const rest = order.filter((i) => gradeOf[i] === null);
-    // 실핀은 중간 높이에 무작위
-    const pinPool = rest.slice(4, rest.length - 6);
-    for (let p = 0; p < profCfg.pinCount; p++) {
-      const k = Math.floor(rng() * pinPool.length);
-      gradeOf[pinPool.splice(k, 1)[0]] = "pin";
+    // 금색 = 앞자리에서 잘 보이는 상단 뒤통수 정수리 (겹치지 않게 분리 배치)
+    const goldCand = dirs.map((d, i) => i).filter((i) => dirs[i].y > 0.55 && dirs[i].z > 0.25);
+    const goldPool = (goldCand.length >= profCfg.goldCount ? goldCand : dirs.map((d, i) => i)).sort(
+      (a, b) => dirs[b].y * 0.72 + dirs[b].z * 0.68 - (dirs[a].y * 0.72 + dirs[a].z * 0.68)
+    );
+    const goldIndices = [];
+    for (const idx of goldPool) {
+      if (goldIndices.length >= profCfg.goldCount) break;
+      if (goldIndices.every((g) => dirs[idx].dot(dirs[g]) < 0.92)) {
+        goldIndices.push(idx);
+        gradeOf[idx] = "gold";
+      }
+    }
+    for (const idx of goldPool) {
+      if (goldIndices.length >= profCfg.goldCount) break;
+      if (gradeOf[idx] === null) {
+        goldIndices.push(idx);
+        gradeOf[idx] = "gold";
+      }
+    }
+    const rest = dirs.map((d, i) => i).filter((i) => gradeOf[i] === null);
+    // 실핀은 뒤통수 중단에서 황금 가닥과 겹치지 않는 위치에 배치
+    const pinPref = rest.filter(
+      (i) => dirs[i].z > 0.35 && dirs[i].y > 0.15 && dirs[i].y < 0.78 && goldIndices.every((g) => dirs[i].dot(dirs[g]) < 0.88)
+    );
+    const pinPool = pinPref.length >= profCfg.pinCount ? pinPref : rest;
+    const pinIndices = [];
+    for (let p = 0; p < profCfg.pinCount && pinPool.length; p++) {
+      const spaced = pinPool.filter((i) => pinIndices.every((pi) => dirs[i].dot(dirs[pi]) < 0.88));
+      const pickFrom = spaced.length ? spaced : pinPool;
+      const chosen = pickFrom[Math.floor(rng() * pickFrom.length)];
+      pinIndices.push(chosen);
+      gradeOf[chosen] = "pin";
+      pinPool.splice(pinPool.indexOf(chosen), 1);
     }
     let gi = 0;
     for (let i = 0; i < total; i++) if (gradeOf[i] === null) gradeOf[i] = grades[gi++] || "normal";
@@ -791,7 +826,10 @@ export class ClassroomScene {
       this.patches.setMatrixAt(i, _m1);
 
       let mesh;
+      let posLocal;
+      let midLocal;
       let tipLocal;
+      const baseScale = grade === "pin" ? 1.35 : 1.0;
       if (grade === "pin") {
         mesh = new THREE.Group();
         const a = new THREE.Mesh(this.pinGeo, this.hairMats.pin);
@@ -800,35 +838,52 @@ export class ClassroomScene {
         const b = new THREE.Mesh(this.pinGeo, this.hairMats.pin);
         b.position.set(-0.006, 0.016, 0.004);
         b.rotation.y = -0.12;
-        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), this.hairMats.pin);
-        bead.position.set(0, 0.016, -0.05);
+        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 5), this.hairMats.pin);
+        bead.position.set(0, 0.016, -0.052);
         mesh.add(a, b, bead);
         mesh.userData.parts = [a, b, bead];
-        tipLocal = new THREE.Vector3(0, 0.02, 0.05);
+        mesh.scale.setScalar(baseScale);
+        posLocal = root.clone().addScaledVector(n, 0.015);
+        midLocal = new THREE.Vector3(0, 0.016, 0);
+        tipLocal = new THREE.Vector3(0, 0.014, 0.025);
       } else {
         const geo = grade === "gold" ? this.goldGeo : this.curlGeos[i % this.curlGeos.length];
         mesh = new THREE.Mesh(geo, this.hairMats[grade]);
+        posLocal = root.clone();
+        midLocal = geo.userData.midLocal.clone();
         tipLocal = geo.userData.tipLocal.clone();
       }
-      mesh.position.copy(root);
+      mesh.position.copy(posLocal);
       _q1.setFromUnitVectors(_up, n);
       _q2.setFromAxisAngle(_up, rng() * Math.PI * 2);
       mesh.quaternion.copy(_q1).multiply(_q2);
       hp.add(mesh);
-      this.strands.push({
+      const strandObj = {
         id: i,
         grade,
         pulled: false,
         mesh,
         normal: n.clone(),
-        rootLocal: root.clone(),
+        rootLocal: posLocal.clone(),
+        midLocal,
         tipLocal,
         baseQuat: mesh.quaternion.clone(),
+        baseScale,
         phase: rng() * 10,
         wiggle: 0,
         patch: i,
-        screen: { x: 0, y: 0, tx: 0, ty: 0, vis: false },
-      });
+        screen: { x: 0, y: 0, mx: 0, my: 0, tx: 0, ty: 0, z: 1, vis: false },
+      };
+      mesh.userData.strand = strandObj;
+      if (grade === "pin") {
+        for (const part of mesh.userData.parts) {
+          part.userData.strand = strandObj;
+          this.pickableMeshes.push(part);
+        }
+      } else {
+        this.pickableMeshes.push(mesh);
+      }
+      this.strands.push(strandObj);
     }
     this.patches.instanceMatrix.needsUpdate = true;
   }
@@ -952,7 +1007,8 @@ export class ClassroomScene {
     _plane.setFromNormalAndCoplanarPoint(_v1.negate(), p.root);
     if (this.raycaster.ray.intersectPlane(_plane, _v2)) {
       _v3.subVectors(_v2, p.root);
-      const maxL = p.len * 1.3;
+      const effLen = p.strand?.grade === "pin" ? p.len * 1.28 : p.len;
+      const maxL = effLen * 1.35 + 0.07;
       if (_v3.length() > maxL) _v3.setLength(maxL);
       p.target.copy(p.root).add(_v3);
     }
@@ -983,9 +1039,15 @@ export class ClassroomScene {
 
   cancelPullImmediate() {
     const p = this.pull;
+    const wasPin = p.strand?.grade === "pin";
     if (p.strand && !p.strand.pulled) {
       p.strand.mesh.visible = true;
+      p.strand.mesh.position.copy(p.strand.rootLocal);
       this._setStrandMat(p.strand, false);
+    }
+    if (wasPin && !this._wigDetached) {
+      this.prof.hairpiece.position.set(0, 0, 0);
+      this.prof.hairpiece.rotation.set(0, 0, 0);
     }
     p.active = false;
     p.releasing = false;
@@ -1019,7 +1081,8 @@ export class ClassroomScene {
 
     _v2.subVectors(p.tip, p.root);
     const dist = _v2.length();
-    let t = clamp((dist - 0.07) / p.len, 0, 1.2);
+    const effLen = s.grade === "pin" ? p.len * 1.28 : p.len;
+    let t = clamp((dist - 0.07) / effLen, 0, 1.2);
     // 머리 속으로 깊게 미는 방향만 덜 늘어난다
     if (_v2.dot(p.nWorld) < -0.6 * dist) t *= 0.6;
     p.tension = p.releasing ? 0 : Math.min(1, t);
@@ -1054,8 +1117,11 @@ export class ClassroomScene {
       const r0 = base * (1 - 0.45 * Math.min(1, t));
       this.pullTube.update(this.pullCurve, r0, r0 * 0.5);
     } else {
-      // 실핀: 살짝 들리기만
-      s.mesh.position.copy(s.rootLocal).addScaledVector(s.normal, Math.min(1, t) * 0.03);
+      // 실핀: 살짝 들리며 가발 전체가 덜덜 떨림 (놓으면 원위치, 무패널티)
+      const lift = p.releasing ? clamp((dist - 0.07) / effLen, 0, 1) : p.tension;
+      s.mesh.position.copy(s.rootLocal).addScaledVector(s.normal, lift * 0.035);
+      this.prof.hairpiece.position.set(0, lift * 0.055, 0);
+      this.prof.hairpiece.rotation.set(0, 0, Math.sin(this.clock * 48) * 0.09 * lift);
     }
     // 손 = 끝을 집은 위치 (카메라 쪽으로 살짝)
     this.hand.position.copy(p.tip);
@@ -1446,6 +1512,9 @@ export class ClassroomScene {
     P.hairpiece.position.set(0, 0, 0);
     P.hairpiece.rotation.set(0, 0, 0);
     P.hairpiece.visible = true;
+    P.wigSeam.visible = profCfg.id === "wig";
+    this._wigDetached = false;
+    this._wigTweening = false;
     P.warnMark.visible = false;
     P.skinMat.roughness = 0.55;
     for (const t of P.face.tears) t.visible = false;
@@ -1508,6 +1577,19 @@ export class ClassroomScene {
     this.board.draw(0);
   }
 
+  _seatSelectPose(aspect, posOut, lookOut) {
+    if (aspect < 0.6) {
+      posOut.set(1.3, 3.05, 5.3);
+      lookOut.set(1.08, 0.55, -0.85);
+    } else if (aspect < 1.2) {
+      posOut.set(1.05, 3.0, 5.28);
+      lookOut.set(0.76, 0.58, -1.0);
+    } else {
+      posOut.set(0.85, 2.75, 5.3);
+      lookOut.set(0.7, 0.58, -0.65);
+    }
+  }
+
   // ------------------------------------------------------------------ 카메라 모드
   setMode(mode) {
     const r = this.rig;
@@ -1519,17 +1601,7 @@ export class ClassroomScene {
       r.snap = true;
     } else if (mode === "seat") {
       if (this.cine.mode === "intro") this.cine = { mode: "none", t: 0 };
-      const a = this.camera.aspect;
-      if (a < 0.8) {
-        r.basePos.set(2.6, 3.05, 5.15);
-        r.baseLook.set(1.0, 0.35, -1.2);
-      } else if (a < 1.2) {
-        r.basePos.set(2.4, 2.85, 5.1);
-        r.baseLook.set(0.9, 0.45, -1.4);
-      } else {
-        r.basePos.set(2.2, 2.6, 5.05);
-        r.baseLook.set(0.6, 0.65, -1.8);
-      }
+      this._seatSelectPose(this.camera.aspect, r.basePos, r.baseLook);
       for (const k of ["front", "back"]) this.seatFx[k].on = 1;
     } else if (mode === "front" || mode === "back") {
       for (const k of ["front", "back"]) this.seatFx[k].on = 0;
@@ -1751,11 +1823,20 @@ export class ClassroomScene {
 
   setWigDetached(on) {
     const hp = this.prof.hairpiece;
+    this._wigDetached = !!on;
+    this._wigTweening = true;
     if (on) {
-      this.tweens.tween(0.28, (t) => {
-        hp.position.set(0.18 * t, 0.42 * t, 0.36 * t);
-        hp.rotation.set(-0.6 * t, 0.4 * t, 0.5 * t);
-      }, easeOutBack);
+      this.tweens.tween(
+        0.28,
+        (t) => {
+          hp.position.set(0.18 * t, 0.42 * t, 0.36 * t);
+          hp.rotation.set(-0.6 * t, 0.4 * t, 0.5 * t);
+        },
+        easeOutBack,
+        () => {
+          this._wigTweening = false;
+        }
+      );
       this.particles.burst(this.prof.head.getWorldPosition(_v1).setY(_v1.y + 0.3), { kind: "glint", count: 8, color: 0xfff3b0, speed: 1.2, up: 0.8, gravity: 0, life: 0.7, size: 0.16 });
       this.shineSprite.material.opacity = 1;
     } else {
@@ -1765,10 +1846,17 @@ export class ClassroomScene {
       const rx = hp.rotation.x;
       const ry = hp.rotation.y;
       const rz = hp.rotation.z;
-      this.tweens.tween(0.18, (t) => {
-        hp.position.set(sx * (1 - t), sy * (1 - t), sz * (1 - t));
-        hp.rotation.set(rx * (1 - t), ry * (1 - t), rz * (1 - t));
-      }, easeOutCubic);
+      this.tweens.tween(
+        0.18,
+        (t) => {
+          hp.position.set(sx * (1 - t), sy * (1 - t), sz * (1 - t));
+          hp.rotation.set(rx * (1 - t), ry * (1 - t), rz * (1 - t));
+        },
+        easeOutCubic,
+        () => {
+          this._wigTweening = false;
+        }
+      );
       this.squashProf(0.82);
     }
   }
@@ -1791,6 +1879,7 @@ export class ClassroomScene {
     const w = this.viewW;
     const h = this.viewH;
     this.camera.getWorldPosition(_v3);
+    this.prof.head.getWorldPosition(_v4);
     for (const s of this.strands) {
       const sc = s.screen;
       if (s.pulled) {
@@ -1798,30 +1887,98 @@ export class ClassroomScene {
         continue;
       }
       this.strandRootWorld(s, _v1);
-      // 머리 뒤쪽(카메라 반대편) 가닥은 숨김
+      this.strandTipWorld(s, _v5);
+      // 정수리 황금 가닥처럼 실루엣 위로 솟아 보이는 가닥은 앞자리에서도 조준 가능
       _v2.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
-      const facing = _v2.dot(_q2v(_v3, _v1)) > -0.05;
+      const dotRoot = _v2.dot(_q2v(_v3, _v1));
+      const tipOut = _v6.subVectors(_v5, _v4).normalize();
+      const tipDot = tipOut.dot(_q2v(_v3, _v5));
+      const facing = dotRoot > -0.35 || (s.normal.y > 0.5 && dotRoot > -0.52 && tipDot > -0.18);
       _v1.project(this.camera);
       sc.x = (_v1.x * 0.5 + 0.5) * w;
       sc.y = (-_v1.y * 0.5 + 0.5) * h;
-      this.strandTipWorld(s, _v1);
-      _v1.project(this.camera);
-      sc.tx = (_v1.x * 0.5 + 0.5) * w;
-      sc.ty = (-_v1.y * 0.5 + 0.5) * h;
-      sc.vis = facing && _v1.z < 1;
+      s.mesh.localToWorld(_v6.copy(s.midLocal)).project(this.camera);
+      sc.mx = (_v6.x * 0.5 + 0.5) * w;
+      sc.my = (-_v6.y * 0.5 + 0.5) * h;
+      _v5.project(this.camera);
+      sc.tx = (_v5.x * 0.5 + 0.5) * w;
+      sc.ty = (-_v5.y * 0.5 + 0.5) * h;
+      sc.z = _v5.z;
+      sc.vis = facing && _v5.z < 1 && _v5.z > -1;
     }
   }
 
   pickStrandScreen(x, y, radiusPx) {
+    const pri = { gold: 0, gray: 1, normal: 2, pin: 3 };
+    const visibleMeshes = [];
+    for (const m of this.pickableMeshes) {
+      const st = m.userData.strand;
+      if (st && !st.pulled && st.screen.vis) visibleMeshes.push(m);
+    }
+    if (visibleMeshes.length) {
+      this._rayFromClient(x, y);
+      const hits = this.raycaster.intersectObjects(visibleMeshes, false);
+      if (hits.length) {
+        const byStrand = new Map();
+        for (const h of hits) {
+          const st = h.object.userData.strand;
+          if (!st) continue;
+          const prev = byStrand.get(st);
+          if (prev === undefined || h.distance < prev) byStrand.set(st, h.distance);
+        }
+        if (byStrand.size) {
+          const entries = [...byStrand.entries()].sort((a, b) => a[1] - b[1]);
+          const minDist = entries[0][1];
+          const nonPins = entries.filter(([st, d]) => st.grade !== "pin" && d <= minDist + 0.03);
+          if (nonPins.length) {
+            const closeMin = nonPins[0][1];
+            const cands = nonPins.filter(([, d]) => d <= closeMin + 0.08);
+            cands.sort((a, b) => pri[a[0].grade] - pri[b[0].grade] || a[1] - b[1]);
+            const bestHit = cands[0][0];
+            if (bestHit.grade === "gold") return bestHit;
+            const assistGold = this._findBestCloseGrade(x, y, "gold", this._hasTweezers ? 28 : 22);
+            if (assistGold) return assistGold;
+            if (bestHit.grade === "normal") {
+              const assistGray = this._findBestCloseGrade(x, y, "gray", this._hasTweezers ? 18 : 14);
+              if (assistGray) return assistGray;
+            }
+            return bestHit;
+          }
+          return entries[0][0];
+        }
+      }
+    }
+
     let best = null;
-    let bestD = radiusPx * radiusPx;
+    let bestScore = Infinity;
+    const pinLimit = Math.min(radiusPx * 0.36, 20);
     for (const s of this.strands) {
       const sc = s.screen;
-      if (!sc.vis) continue;
-      const mx = (sc.x + sc.tx) / 2;
-      const my = (sc.y + sc.ty) / 2;
-      const d = Math.min((sc.tx - x) ** 2 + (sc.ty - y) ** 2, (mx - x) ** 2 + (my - y) ** 2, ((sc.x - x) ** 2 + (sc.y - y) ** 2) * 1.6);
-      if (d < bestD) {
+      if (!sc.vis || s.pulled) continue;
+      const dTip = _ptSegDist(x, y, sc.mx, sc.my, sc.tx, sc.ty);
+      const dRoot = _ptSegDist(x, y, sc.x, sc.y, sc.mx, sc.my) * 1.2;
+      const rawDist = Math.min(dTip, dRoot);
+      const limit = s.grade === "pin" ? pinLimit : radiusPx;
+      if (rawDist > limit) continue;
+      let score = rawDist;
+      if (s.grade === "gold" && rawDist <= 36) score -= this._hasTweezers ? 14 : 10;
+      else if (s.grade === "gray" && rawDist <= 30) score -= this._hasTweezers ? 9 : 6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  _findBestCloseGrade(x, y, grade, maxDist) {
+    let best = null;
+    let bestD = maxDist;
+    for (const s of this.strands) {
+      const sc = s.screen;
+      if (!sc.vis || s.pulled || s.grade !== grade) continue;
+      const d = Math.min(_ptSegDist(x, y, sc.mx, sc.my, sc.tx, sc.ty), _ptSegDist(x, y, sc.x, sc.y, sc.mx, sc.my) * 1.2);
+      if (d <= bestD) {
         bestD = d;
         best = s;
       }
@@ -1861,6 +2018,10 @@ export class ClassroomScene {
     out.head = this.projectToScreen(this.prof.head.getWorldPosition(_v2));
     if (this.pull.active && this.pull.strand) out.pullRoot = this.projectToScreen(this.pull.root);
     if (this.locked) out.lock = { x: this.locked.screen.x, y: this.locked.screen.y, tx: this.locked.screen.tx, ty: this.locked.screen.ty, grade: this.locked.grade };
+    if (this.seat === "front" && this.hoverStrand && !this.hoverStrand.pulled && !this.pull.active && this.hoverStrand.screen.vis) {
+      const sc = this.hoverStrand.screen;
+      out.hover = { x: sc.x, y: sc.y, tx: sc.tx, ty: sc.ty, grade: this.hoverStrand.grade };
+    }
     return out;
   }
 
@@ -2004,13 +2165,31 @@ export class ClassroomScene {
       this.shineSprite.scale.setScalar(0.12 + ratio * 0.22);
     }
     P.skinMat.roughness = lerp(0.55, 0.18, ratio);
+    if (!st.wigOff && !this._wigDetached && !this._wigTweening && !(this.pull.active && this.pull.strand?.grade === "pin")) {
+      if (st.prof?.id === "wig") {
+        P.hairpiece.rotation.set(0, 0, Math.sin(this.clock * 2.7) * 0.028);
+        P.hairpiece.position.set(0, Math.max(0, Math.sin(this.clock * 5.4)) * 0.006, 0);
+      } else {
+        P.hairpiece.rotation.set(0, 0, 0);
+        P.hairpiece.position.set(0, 0, 0);
+      }
+    }
   }
 
   _updateHair(dt, st) {
     const t = this.clock;
-    const pinGlow = st.hasTweezers ? 0.6 + 0.4 * Math.sin(t * 9) : 0;
-    this.hairMats.pin.emissive.setRGB(pinGlow, pinGlow * 0.08, pinGlow * 0.05);
-    this.hairHl.pin.emissive.setRGB(st.hasTweezers ? 1 : 0.6, st.hasTweezers ? 0.15 : 0.6, st.hasTweezers ? 0.1 : 0.6);
+    if (st.hasTweezers) {
+      const pinGlow = 0.65 + 0.35 * Math.sin(t * 9);
+      this.hairMats.pin.emissive.setHex(0xff2820);
+      this.hairMats.pin.emissiveIntensity = pinGlow;
+      this.hairHl.pin.emissive.setHex(0xff2820);
+      this.hairHl.pin.emissiveIntensity = 1.15;
+    } else {
+      this.hairMats.pin.emissive.setHex(0x3b4859);
+      this.hairMats.pin.emissiveIntensity = 0.38 + 0.12 * Math.sin(t * 4.5);
+      this.hairHl.pin.emissive.setHex(0xff5245);
+      this.hairHl.pin.emissiveIntensity = 0.85;
+    }
     for (const s of this.strands) {
       if (s.pulled || (this.pull.active && this.pull.strand === s)) continue;
       s.wiggle = Math.max(0, s.wiggle - dt * 1.6);
@@ -2020,10 +2199,8 @@ export class ClassroomScene {
       _e1.set(Math.sin(t * f + s.phase) * amp, 0, Math.cos(t * f * 0.8 + s.phase) * amp * 0.7);
       _q1.setFromEuler(_e1);
       s.mesh.quaternion.copy(s.baseQuat).multiply(_q1);
-      if (s.grade === "gold") {
-        const k = 1 + 0.08 * Math.sin(t * 6 + s.phase);
-        s.mesh.scale.setScalar(k);
-      }
+      const pulse = s.grade === "gold" ? 1 + 0.08 * Math.sin(t * 6 + s.phase) : 1;
+      s.mesh.scale.setScalar(s.baseScale * pulse * (hov ? 1.22 : 1));
     }
   }
 
@@ -2104,11 +2281,9 @@ export class ClassroomScene {
         r.baseLook.set(2.1, 1.45, 5.0);
       } else {
         const t2 = easeInOutCubic(clamp((c.t - 0.85) / 0.85, 0, 1));
-        const a = this.camera.aspect;
-        const endPos = a < 0.8 ? _v1.set(2.6, 3.05, 5.15) : a < 1.2 ? _v1.set(2.4, 2.85, 5.1) : _v1.set(2.2, 2.6, 5.05);
-        const endLook = a < 0.8 ? _v2.set(1.0, 0.35, -1.2) : a < 1.2 ? _v2.set(0.9, 0.45, -1.4) : _v2.set(0.6, 0.65, -1.8);
-        r.basePos.set(lerp(2.1, endPos.x, t2), lerp(1.62, endPos.y, t2), lerp(6.4, endPos.z, t2));
-        r.baseLook.set(lerp(2.1, endLook.x, t2), lerp(1.45, endLook.y, t2), lerp(5.0, endLook.z, t2));
+        this._seatSelectPose(this.camera.aspect, _v1, _v2);
+        r.basePos.set(lerp(2.1, _v1.x, t2), lerp(1.62, _v1.y, t2), lerp(6.4, _v1.z, t2));
+        r.baseLook.set(lerp(2.1, _v2.x, t2), lerp(1.45, _v2.y, t2), lerp(5.0, _v2.z, t2));
       }
       return;
     }
@@ -2244,4 +2419,11 @@ function _m3up(fwd, right) {
 const _nv = new THREE.Vector3();
 function _ndcV3(c, end) {
   return _nv.copy(c).add(end);
+}
+function _ptSegDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  const t = lenSq > 1e-6 ? clamp(((px - ax) * vx + (py - ay) * vy) / lenSq, 0, 1) : 0;
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
 }

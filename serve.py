@@ -24,6 +24,8 @@ for ext, typ in {
     ".otf": "font/otf",
     ".png": "image/png",
     ".svg": "image/svg+xml",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
     ".webmanifest": "application/manifest+json; charset=utf-8",
 }.items():
     mimetypes.add_type(typ, ext)

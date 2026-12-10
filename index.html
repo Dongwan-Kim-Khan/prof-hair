@@ -49,8 +49,9 @@
     <circle class="gauge-bg" cx="50" cy="50" r="40"/>
     <circle id="gaugeArc" class="gauge-arc" cx="50" cy="50" r="40" pathLength="100"/>
   </svg>
+  <div id="frontTarget" class="front-target hidden" aria-hidden="true"></div>
   <div id="seatTags" class="seat-tags hidden">
-    <button id="tagFront" class="seat-tag front" type="button">앞자리</button>
+    <button id="tagFront" class="seat-tag front" type="button">앞자리 🔥</button>
     <button id="tagBack" class="seat-tag back" type="button">뒷자리 🔭</button>
   </div>
   <div id="challengeBanner" class="challenge hidden"></div>
@@ -81,8 +82,11 @@
       <div id="cashChip" class="chip cash"><b id="hudCash">₩0</b></div>
     </div>
     <div class="hud-tr">
-      <canvas id="mirrorCanvas" class="mirror"></canvas>
       <button id="muteHudBtn" class="icon-btn sm mute-btn" type="button" aria-label="소리 켜기/끄기"><svg class="on"><use href="#i-sound"/></svg><svg class="off"><use href="#i-mute"/></svg></button>
+      <div class="mirror-col">
+        <canvas id="mirrorCanvas" class="mirror"></canvas>
+        <div id="profPill" class="prof-pill"></div>
+      </div>
     </div>
     <div class="hud-bl">
       <button id="useQuestionBtn" class="item-btn hidden" type="button" aria-label="질문 찬스">🙋</button>

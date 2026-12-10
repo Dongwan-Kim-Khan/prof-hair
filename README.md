@@ -29,4 +29,5 @@ python serve.py
 - Three.js r170 (`vendor/LICENSE-three.txt`, MIT License)
 - ZzFX v1.4.0 (`vendor/LICENSE-zzfx.txt`, MIT License)
 - UI Bubble Pop (`assets/LICENSE-cc0.txt`, CC0 1.0 Public Domain)
+- "Fluffing a Duck" by Kevin MacLeod (`assets/LICENSE-bgm.txt`, CC BY 4.0)
 - Noto Sans KR · Black Han Sans · Teko (`fonts/OFL-*.txt`, SIL Open Font License 1.1)
