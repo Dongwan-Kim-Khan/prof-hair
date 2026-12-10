@@ -31,6 +31,7 @@ import {
   toyMat,
 } from "./models.js";
 import { ParticlePool, PopupLayer } from "./fx.js";
+import { PULL_HOLD, SUSPICION } from "./constants.js";
 import {
   ShakeRig,
   TweenManager,
@@ -879,6 +880,7 @@ export class ClassroomScene {
       target: new THREE.Vector3(),
       rest: new THREE.Vector3(),
       tension: 0,
+      progress: 0, // v4: 끝까지 당긴 채 버틴 정도 (1 → 뿅)
       releaseT: 0,
       len: 0.27,
     };
@@ -917,6 +919,7 @@ export class ClassroomScene {
     p.releasing = false;
     p.strand = s;
     p.tension = 0;
+    p.progress = 0;
     p.sx = null;
     p.sy = null;
     this.strandRootWorld(s, p.root);
@@ -988,6 +991,7 @@ export class ClassroomScene {
     this.rig.leanTarget = 0;
     p.strand = null;
     p.tension = 0;
+    p.progress = 0;
     return s || null;
   }
 
@@ -1008,6 +1012,7 @@ export class ClassroomScene {
     p.releaseT = 0;
     p.strand = null;
     p.tension = 0;
+    p.progress = 0;
     this.pullMesh.visible = false;
     this.hand.visible = false;
     this.rig.leanTarget = 0;
@@ -1045,11 +1050,21 @@ export class ClassroomScene {
     // 머리 속으로 깊게 미는 방향만 덜 늘어난다
     if (_v2.dot(p.nWorld) < -0.6 * dist) t *= 0.6;
     p.tension = p.releasing ? 0 : Math.min(1, t);
+    // v4 버티기: 충분히(55%+) 당긴 채로 있어야 모근이 빠진다. 세게 당길수록 빠름
+    if (!p.releasing) {
+      if (p.tension >= 0.55) {
+        const hold = PULL_HOLD[s.grade] || 0.3;
+        p.progress = Math.min(1, p.progress + (dt * (0.35 + p.tension * 0.65)) / hold);
+      } else {
+        p.progress = Math.max(0, p.progress - dt * 0.8);
+      }
+    } else p.progress = 0;
 
     // 촉각 머리 당김: 당기는 방향·장력에 비례해 교수님 머리가 살짝 기울어짐
     if (!p.releasing && p.tension > 0.02) {
-      const tx = clamp(-_v2.y * 0.85 * p.tension, -0.24, 0.24);
-      const tz = clamp(-_v2.x * 0.85 * p.tension, -0.26, 0.26);
+      const k = 0.85 * p.tension * (0.7 + p.progress * 0.8);
+      const tx = clamp(-_v2.y * k, -0.3, 0.3);
+      const tz = clamp(-_v2.x * k, -0.32, 0.32);
       this.pullHeadTilt.x = damp(this.pullHeadTilt.x, tx, 16, dt);
       this.pullHeadTilt.z = damp(this.pullHeadTilt.z, tz, 16, dt);
     } else {
@@ -1077,8 +1092,8 @@ export class ClassroomScene {
       pts[3].lerpVectors(pts[1], p.tip, 0.82).addScaledVector(_v1, curl);
       pts[4].copy(p.tip);
       // 팽팽할 때 떨림
-      if (t > 0.75) {
-        const j = (t - 0.75) * 0.012;
+      if (t > 0.55) {
+        const j = (t - 0.55) * 0.008 + p.progress * p.progress * 0.012;
         pts[2].x += smoothNoise(this.clock * 60, 4) * j;
         pts[3].y += smoothNoise(this.clock * 60, 5) * j;
       }
@@ -1088,7 +1103,7 @@ export class ClassroomScene {
       this.pullTube.update(this.pullCurve, r0, r0 * 0.5);
     } else {
       // 실핀: 살짝 들리며 가발 전체가 덜덜 떨림 (놓으면 원위치, 무패널티)
-      const lift = p.releasing ? clamp((dist - 0.07) / effLen, 0, 1) : p.tension;
+      const lift = p.releasing ? clamp((dist - 0.07) / effLen, 0, 1) * 0.5 : Math.max(p.tension * 0.45, p.progress);
       s.mesh.position.copy(s.rootLocal).addScaledVector(s.normal, lift * 0.035);
       this.prof.hairpiece.position.set(0, lift * 0.055, 0);
       this.prof.hairpiece.rotation.set(0, 0, Math.sin(this.clock * 48) * 0.09 * lift);
@@ -1253,6 +1268,19 @@ export class ClassroomScene {
     this.profBubble = makeSpeechSprite("…보았군.", { bg: "#ffffff", fg: "#14161c" });
     this.profBubble.visible = false;
     this.scene.add(this.profBubble);
+    // v4 의심 표시: 교수님 머리 위 ? / ?? / ?!
+    {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 160;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+      sp.renderOrder = 9;
+      sp.visible = false;
+      this.scene.add(sp);
+      this.susp = { sp, c, tex, level: 0, pop: 0 };
+    }
     // 날아오는 가닥 풀
     this.flyPool = [];
     for (let i = 0; i < 8; i++) {
@@ -1262,6 +1290,24 @@ export class ClassroomScene {
       this.scene.add(m);
       this.flyPool.push({ mesh: m, alive: false, t: 0, start: new THREE.Vector3(), ctrl: new THREE.Vector3(), end: new THREE.Vector3(), spin: new THREE.Vector3() });
     }
+  }
+
+  _drawSusp(level) {
+    const { c, tex } = this.susp;
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    const txt = level >= 3 ? "?!" : level === 2 ? "??" : "?";
+    const col = level >= 3 ? "#ff4d4d" : level === 2 ? "#ff9f43" : "#ffd23f";
+    ctx.font = `900 132px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 18;
+    ctx.strokeStyle = "#14161c";
+    ctx.strokeText(txt, 128, 86);
+    ctx.fillStyle = col;
+    ctx.fillText(txt, 128, 86);
+    tex.needsUpdate = true;
   }
 
   showProfSpeech(text, { bg = "#ffffff", fg = "#14161c", dur = 1.6 } = {}) {
@@ -1308,6 +1354,10 @@ export class ClassroomScene {
     this._wigDetached = false;
     this._wigTweening = false;
     P.warnMark.visible = false;
+    if (this.susp) {
+      this.susp.level = 0;
+      this.susp.sp.visible = false;
+    }
     P.skinMat.roughness = 0.55;
     for (const t of P.face.tears) t.visible = false;
     this.shineSprite.material.opacity = 0;
@@ -1500,6 +1550,27 @@ export class ClassroomScene {
       f.mesh.rotation.y += f.spin.y * dt;
       f.mesh.rotation.z += f.spin.z * dt;
       f.mesh.scale.setScalar(1.6 * (1 - f.t * 0.6));
+    }
+  }
+
+  // 진땀 방울 (표정 3단계+, 울보 훌쩍임, 울며 퇴장)
+  emitSweat(count = 2, big = false) {
+    const h = this.prof.head.getWorldPosition(_v1);
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 ? 1 : -1;
+      _v2.set(h.x + side * rngRange(0.12, 0.2), h.y + rngRange(0.02, 0.14), h.z + rngRange(-0.05, 0.08));
+      this.particles.burst(_v2, {
+        kind: "drop",
+        count: 1,
+        color: 0xa9dcff,
+        speed: 0.35,
+        up: 0.5,
+        spread: 0.6,
+        gravity: 3.4,
+        life: big ? 0.75 : 0.55,
+        size: big ? 0.075 : 0.055,
+        additive: false,
+      });
     }
   }
 
@@ -1883,6 +1954,31 @@ export class ClassroomScene {
       P.warnMark.position.y = (isLunge ? 2.34 : 2.55) + Math.sin(this.clock * 10) * 0.04;
       P.warnMark.rotation.y = -A.yaw + Math.sin(this.clock * 6) * 0.3;
     }
+    // v4 의심 ? 마크 (판서 중에만, 단계가 오를 때 톡 튐)
+    const SU = this.susp;
+    if (SU) {
+      const sus = st.suspicion || 0;
+      const [t1, t2, t3] = SUSPICION.tier;
+      const lvl = st.phase === "PLAYING" && (ws === "writing" || ws === "pre") ? (sus >= t3 ? 3 : sus >= t2 ? 2 : sus >= t1 ? 1 : 0) : 0;
+      if (lvl !== SU.level) {
+        if (lvl > SU.level) SU.pop = 1;
+        SU.level = lvl;
+        if (lvl) this._drawSusp(lvl);
+      }
+      SU.sp.visible = lvl > 0;
+      if (lvl) {
+        SU.pop = Math.max(0, SU.pop - dt * 4);
+        P.head.getWorldPosition(_v1);
+        // 머리카락을 가리지 않게 머리 왼쪽 위 (칠판 쪽)에 띄운다
+        _v2.setFromMatrixColumn(this.camera.matrixWorld, 0);
+        SU.sp.position.copy(_v1).addScaledVector(_v2, -0.56);
+        SU.sp.position.y += 0.24 + Math.sin(this.clock * 4) * 0.015;
+        const wob = lvl >= 3 ? 1 + 0.07 * Math.sin(this.clock * 16) : 1;
+        const sc = (0.1 + lvl * 0.02) * (1 + SU.pop * 0.6) * wob;
+        SU.sp.scale.set(sc * 1.6, sc, 1);
+        SU.sp.material.rotation = lvl >= 3 ? Math.sin(this.clock * 20) * 0.06 : 0;
+      }
+    }
     // 표정 (3D 얼굴)
     const stage = st.mirrorStage || 1;
     const sad = stage >= 3 ? 1 : 0;
@@ -2097,7 +2193,7 @@ export class ClassroomScene {
 
     // FOV: 기본(화면비) → 장력 줌 → 펀치
     r.fovPunch *= Math.exp(-dt / 0.18);
-    r.zoom = damp(r.zoom, this.pull.tension * 6 * (this.pull.active ? 1 : 0), 10, dt);
+    r.zoom = damp(r.zoom, (this.pull.tension * 3.5 + this.pull.progress * 4) * (this.pull.active ? 1 : 0), 10, dt);
     const fov = clamp(r.fovBase - r.zoom + r.fovPunch, 36, 82);
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov = fov;

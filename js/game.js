@@ -11,6 +11,7 @@ import {
   PROF_LINES,
   SHOP_ITEMS,
   SPURT_TIME,
+  SUSPICION,
   TARGET_STRANDS,
   WIG_QTE_LIMIT,
 } from "./constants.js";
@@ -28,7 +29,7 @@ import {
 import { ExpressionMirror } from "./mirror.js";
 import { EverytimeApp } from "./everytime.js";
 import { ClassroomScene } from "./scene.js";
-import { rng, rngRange } from "./util.js";
+import { lerp, rng, rngRange } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
 const dom = {
@@ -147,6 +148,10 @@ const state = {
   isFakeTurn: false,
   isLunge: false,
   isLungeForced: false,
+  isFeint: false,
+  lungeCooldown: 6,
+  clutchPending: false,
+  lastPluckT: -9,
   suspicion: 0,
   hesitateTime: 0,
   hesitateWarned: false,
@@ -307,6 +312,10 @@ function resetMatchState() {
     isFakeTurn: false,
     isLunge: false,
     isLungeForced: false,
+    isFeint: false,
+    lungeCooldown: 6,
+    clutchPending: false,
+    lastPluckT: -9,
     suspicion: 0,
     hesitateTime: 0,
     hesitateWarned: false,
@@ -453,8 +462,9 @@ function updateProjectedUI() {
   if (state.phase === "PLAYING" && p.active && !p.releasing && a.pullRoot) {
     dom.gauge.classList.remove("hidden");
     _pos(dom.gauge, a.pullRoot.x, a.pullRoot.y);
-    dom.gaugeArc.style.strokeDashoffset = String(100 - Math.round(p.tension * 100));
-    dom.gauge.setAttribute("class", `gauge g-${p.strand.grade}${p.tension > 0.8 ? " hot" : ""}`);
+    const prog = p.tension < 0.55 ? p.tension * 0.12 : Math.max(0.066, p.progress);
+    dom.gaugeArc.style.strokeDashoffset = String(100 - Math.round(prog * 100));
+    dom.gauge.setAttribute("class", `gauge g-${p.strand.grade}${p.progress > 0.7 ? " hot" : ""}${p.tension >= 0.55 ? " live" : ""}`);
   } else if (!dom.gauge.classList.contains("hidden")) {
     dom.gauge.classList.add("hidden");
   }
@@ -508,8 +518,10 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
   state.pulledByGrade[strand.grade] += 1;
   state.pulledCount += meta.value;
   state.totalPulled += meta.value;
-  state.suspicion = Math.min(100, state.suspicion + 15);
-  state.justPluckedTimer = 0.36;
+  const quick = state.elapsed - state.lastPluckT < 1.0;
+  state.lastPluckT = state.elapsed;
+  state.suspicion = Math.min(100, state.suspicion + (SUSPICION.pluck[strand.grade] || 9) + (quick ? SUSPICION.comboExtra : 0));
+  state.justPluckedTimer = 0.22;
 
   const gold = strand.grade === "gold";
   hitstop(gold ? 70 : strand.grade === "gray" ? 48 : 40);
@@ -532,25 +544,24 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
   scene3D.popups.spawn(rootW, txt, cls);
   punch(dom.strandChip);
 
-  if (state.warnStage === "pre" || state.warnStage === "alert") {
-    state.warnTimer = Math.min(state.warnTimer, 0.14);
-    state.isLunge = true;
-    state.isLungeForced = true;
-    state.isFakeTurn = false;
-    state.goldReactionGrace = 0;
-    scene3D.showProfSpeech("앗!! 방금 확 뽑았지?!", { bg: "#fee2e2", fg: "#991b1b", dur: 1.4 });
-  } else if (gold) {
+  if (gold) {
+    // 황금은 뽑는 순간 100% 돌아본다 (얼굴 들이대기). 손은 이미 빠졌으니 버티면 산다
     eta.addPost("방금 301호 교수님 정수리에서 황금빛 번쩍인 거 뭐임??", "누가 SSR 뽑아간 듯ㅋㅋ", { hot: true });
     state.goldReactionGrace = 0.0;
-    state.warnStage = "alert";
-    state.warnTimer = 0.44;
+    if (state.warnStage !== "watch") {
+      state.warnTimer = state.warnStage === "alert" ? Math.min(state.warnTimer, 0.5) : 0.5;
+      state.warnStage = "alert";
+      sound.warnAlert();
+    }
     state.isFakeTurn = false;
     state.isLungeForced = true;
-    sound.warnAlert();
     scene3D.showProfSpeech(pickProfLine("gold"), { bg: "#fef3c7", fg: "#92400e", dur: 1.4 });
+  } else if (state.warnStage === "pre" || state.warnStage === "alert") {
+    // 돌아보기 직전에 뽑음: 0.22초 안에 고개가 돌아오면 걸리고, 아니면 아슬아슬 세이프
+    state.clutchPending = true;
   } else if (
     (state.prof.id === "crybaby" && (state.pulledCount === 20 || state.pulledCount >= 30)) ||
-    rng() < 0.4
+    rng() < 0.28
   ) {
     scene3D.showProfSpeech(pickProfLine("pluck"), { bg: "#ffffff", fg: "#14161c", dur: 1.35 });
   }
@@ -630,6 +641,7 @@ function triggerCaught(forcedEndingId = null) {
     state.warnStage = "writing";
     state.isLunge = false;
     state.isLungeForced = false;
+    state.clutchPending = false;
     state.suspicion = 0;
     state.nextTurnTimer = 3.6;
     scene3D.cancelPullImmediate();
@@ -901,10 +913,16 @@ function endPointer(e) {
   if (state.phase !== "PLAYING") return;
   if (scene3D.pull.active && !scene3D.pull.releasing) {
     const prevT = scene3D.pull.tension;
+    const prevP = scene3D.pull.progress;
+    const isPin = scene3D.pull.strand?.grade === "pin";
     if (prevT > 0.18) sound.snapBack();
     scene3D.releasePull();
-    if (prevT > 0.48 && state.warnStage === "writing") {
-      scene3D.showProfSpeech("…응?", { bg: "#ffffff", fg: "#14161c", dur: 0.9 });
+    // 덜 뽑고 놓으면 고무줄이 튕겨서 교수님이 움찔 (의심↑)
+    if (prevT > 0.3 && !isPin) {
+      state.suspicion = Math.min(100, state.suspicion + SUSPICION.snapBase + prevP * SUSPICION.snapByProgress);
+      if (prevP > 0.5 && state.warnStage === "writing") {
+        scene3D.showProfSpeech(rng() < 0.5 ? "아얏?!" : "…응?", { bg: "#ffffff", fg: "#14161c", dur: 0.9 });
+      }
     }
   }
 }
@@ -999,11 +1017,23 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("resize", () => scene3D.resize(window.innerWidth, window.innerHeight));
 
 // ------------------------------------------------------------ 교수님 AI (긴장감 · 의심도 · 들이대기)
+function startAlert(dur, { forceLunge = false } = {}) {
+  state.warnStage = "alert";
+  state.warnTimer = dur;
+  state.isFakeTurn = forceLunge || state.isLungeForced ? false : rng() < state.prof.fakeChance;
+  if (forceLunge) state.isLungeForced = true;
+  sound.warnAlert();
+  if (rng() < 0.6 || forceLunge) {
+    scene3D.showProfSpeech(pickProfLine("alert"), { bg: "#fff3cd", fg: "#14161c", dur: 1.1 });
+  }
+}
+
 function tickProfessorAI(dt) {
   if (state.questionTimer > 0) {
     state.questionTimer = Math.max(0, state.questionTimer - dt);
     state.warnStage = "writing";
   }
+  if (state.lungeCooldown > 0) state.lungeCooldown -= dt;
   if (state.warnStage === "writing") {
     state.chalkTimer -= dt;
     if (state.chalkTimer <= 0) {
@@ -1022,30 +1052,34 @@ function tickProfessorAI(dt) {
   if (state.questionTimer > 0) return;
 
   if (state.warnStage === "writing") {
-    if (state.suspicion >= 65 && state.calmLockTimer <= 0) {
-      state.warnStage = "alert";
-      state.warnTimer = 0.38;
-      state.isFakeTurn = false;
-      state.isLungeForced = true;
-      state.suspicion = 45;
-      sound.warnAlert();
-      scene3D.showProfSpeech(pickProfLine("alert"), { bg: "#fff3cd", fg: "#14161c", dur: 1.1 });
+    // 의심이 꽉 차면 예고 없이(분필 멈춤 생략) 바로 돌아본다
+    if (state.suspicion >= SUSPICION.burstAt && state.calmLockTimer <= 0) {
+      state.suspicion = 85;
+      state.lungeCooldown = 0;
+      startAlert(0.3, { forceLunge: true });
       return;
     }
-    state.nextTurnTimer -= dt * (state.isSpurt ? 1.55 : 1);
+    // 의심이 높을수록, 수업 후반일수록 더 자주 돌아본다
+    const late = lerp(0.9, 1.2, Math.min(1, state.elapsed / GAME_DURATION));
+    const pace = (state.isSpurt ? 1.45 : 1) * late * (1 + state.suspicion / 75);
+    state.nextTurnTimer -= dt * pace;
     if (state.nextTurnTimer <= 0) {
       state.warnStage = "pre";
-      state.warnTimer = 0.22;
+      state.warnTimer = rngRange(0.18, 0.32);
+      state.isFeint = !state.isLungeForced && rng() < (state.prof.feintChance || 0);
     }
   } else if (state.warnStage === "pre") {
+    // 분필 소리가 멈춘 순간. 가끔은 그냥 다시 쓴다 (페인트)
     state.warnTimer -= dt;
     if (state.warnTimer <= 0) {
-      state.warnStage = "alert";
-      state.warnTimer = state.isSpurt ? state.prof.warnFrontSpurt : state.prof.warnFront;
-      state.isFakeTurn = state.isLungeForced ? false : rng() < state.prof.fakeChance;
-      sound.warnAlert();
-      if (rng() < 0.75) {
-        scene3D.showProfSpeech(pickProfLine("alert"), { bg: "#fff3cd", fg: "#14161c", dur: 1.1 });
+      if (state.isFeint) {
+        state.isFeint = false;
+        state.warnStage = "writing";
+        state.nextTurnTimer = rngRange(0.7, 1.6);
+        if (rng() < 0.5) scene3D.showProfSpeech(pickProfLine("feint"), { bg: "#ffffff", fg: "#14161c", dur: 0.9 });
+      } else {
+        const base = state.isSpurt ? state.prof.warnFrontSpurt : state.prof.warnFront;
+        startAlert(base * rngRange(0.85, 1.15));
       }
     }
   } else if (state.warnStage === "alert") {
@@ -1053,10 +1087,12 @@ function tickProfessorAI(dt) {
     if (state.warnTimer <= 0) {
       state.warnStage = "watch";
       const [a, b] = state.prof.watchDur;
-      state.warnTimer = state.isFakeTurn ? 0.85 : rngRange(a, b);
-      const lungeProb = state.isSpurt || state.pulledCount >= 15 ? 0.65 : 0.42;
-      state.isLunge = !state.isFakeTurn && (state.isLungeForced || state.suspicion >= 50 || rng() < lungeProb);
+      // 얼굴 들이대기는 '벌을 받을 때'만: 황금을 뽑았거나 의심이 ?! 단계일 때 (쿨다운)
+      const earned = state.isLungeForced || (state.suspicion >= SUSPICION.lungeAt && state.lungeCooldown <= 0);
+      state.isLunge = !state.isFakeTurn && earned;
       state.isLungeForced = false;
+      state.warnTimer = state.isFakeTurn ? 0.85 : state.isLunge ? rngRange(b, b + 0.5) : rngRange(a, b);
+      if (state.isLunge) state.lungeCooldown = SUSPICION.lungeCooldown;
       sound.turnAround(state.isFakeTurn);
       if (state.isFakeTurn) {
         scene3D.showProfSpeech(pickProfLine("fake"), { bg: "#ffffff", fg: "#14161c", dur: 1.1 });
@@ -1068,7 +1104,7 @@ function tickProfessorAI(dt) {
         scene3D.showProfSpeech(pickProfLine("lunge"), { bg: "#fee2e2", fg: "#991b1b", dur: 1.8 });
       } else {
         scene3D.addTrauma(0.12);
-        scene3D.showProfSpeech(pickProfLine("watch"), { bg: "#ffffff", fg: "#14161c", dur: 1.4 });
+        if (rng() < 0.55) scene3D.showProfSpeech(pickProfLine("watch"), { bg: "#ffffff", fg: "#14161c", dur: 1.3 });
       }
     }
   } else if (state.warnStage === "watch") {
@@ -1081,16 +1117,25 @@ function tickProfessorAI(dt) {
         triggerCaught();
         return;
       }
+      if (state.clutchPending) {
+        // 돌아보기 직전에 뽑고 무사히 손을 뺐다
+        state.clutchPending = false;
+        sound.comboTick(4);
+        const hp = scene3D.prof.head.getWorldPosition(new scene3D.camera.position.constructor());
+        scene3D.popups.spawn(hp, "아슬아슬 세이프!", "safe big");
+      }
+      state.suspicion = Math.max(0, state.suspicion - SUSPICION.decayWatch * dt);
     }
     if (state.warnTimer <= 0) {
       const survivedLunge = state.isLunge && !state.isFakeTurn;
       state.warnStage = "writing";
+      state.clutchPending = false;
       const [a, b] = state.prof.turnInterval;
       state.nextTurnTimer = rngRange(a, b);
       state.isFakeTurn = false;
       state.isLunge = false;
       if (survivedLunge) {
-        state.suspicion = Math.min(state.suspicion, 12);
+        state.suspicion = Math.min(state.suspicion, 20);
         scene3D.showProfSpeech(pickProfLine("survive"), { bg: "#ffffff", fg: "#14161c", dur: 1.4 });
         const hp = scene3D.prof.head.getWorldPosition(new scene3D.camera.position.constructor());
         scene3D.popups.spawn(hp, "휴… 살았다!", "safe");
@@ -1119,21 +1164,26 @@ function frame(ts) {
     if (state.justPluckedTimer > 0) state.justPluckedTimer = Math.max(0, state.justPluckedTimer - gdt);
     if (state.calmLockTimer > 0) state.calmLockTimer = Math.max(0, state.calmLockTimer - gdt);
 
-    // 망설임 / 의심도 축적
-    if (scene3D.pull.active && !scene3D.pull.releasing && scene3D.pull.tension > 0.15) {
+    // 의심도: 어정쩡하게 잡고만 있으면(덜 당긴 채 0.6초+) 쌓이고, 손 떼고 있으면 식는다
+    const pl = scene3D.pull;
+    const holding = pl.active && !pl.releasing && pl.strand?.grade !== "pin";
+    if (holding && pl.tension > 0.12 && pl.tension < 0.55) {
       state.hesitateTime += gdt;
-      if (state.hesitateTime >= 0.75) {
+      if (state.hesitateTime >= 0.6) {
         if (!state.hesitateWarned) {
           state.hesitateWarned = true;
           scene3D.profAnim.headJerk = 0.7;
           scene3D.showProfSpeech("…어? 누가 손대나?", { bg: "#fef3c7", fg: "#14161c", dur: 1.2 });
         }
-        state.suspicion = Math.min(100, state.suspicion + 28 * gdt);
+        state.suspicion = Math.min(100, state.suspicion + SUSPICION.hesitatePerSec * gdt);
       }
     } else {
       state.hesitateTime = 0;
-      state.hesitateWarned = false;
-      if (state.warnStage === "writing") state.suspicion = Math.max(0, state.suspicion - 9 * gdt);
+      if (!holding) state.hesitateWarned = false;
+      if (state.warnStage === "writing") {
+        const decay = holding ? SUSPICION.decayPulling : SUSPICION.decayWriting;
+        state.suspicion = Math.max(0, state.suspicion - decay * gdt);
+      }
     }
 
     if (state.elapsed >= SPURT_TIME && !state.spurtAnnounced) {
@@ -1179,11 +1229,11 @@ function frame(ts) {
     // 앞자리 장력 100% → 뿅!
     const p = scene3D.pull;
     if (state.phase === "PLAYING" && p.active && !p.releasing) {
-      const step = Math.floor(p.tension * 8);
-      if (step > input.lastStretchStep) sound.stretch(p.tension);
+      const step = p.tension < 0.55 ? Math.floor(p.tension * 4) : 3 + Math.floor(p.progress * 6);
+      if (step > input.lastStretchStep) sound.stretch(p.tension < 0.55 ? p.tension * 0.5 : 0.35 + p.progress * 0.65);
       input.lastStretchStep = step;
-      if (p.tension > 0.55) sound.heartbeat(0.55 + p.tension * 0.45);
-      if (p.tension >= 1) {
+      if (p.progress > 0.4) sound.heartbeat(0.5 + p.progress * 0.5);
+      if (p.progress >= 1) {
         const tip = p.tip.clone();
         const s = scene3D.popPull();
         if (s) scene3D.pull.tip.copy(tip);
@@ -1262,6 +1312,8 @@ window.__GAME__ = {
     etaOpen: eta.open,
     combo: state.combo,
     tension: Number(scene3D.pull.tension.toFixed(2)),
+    progress: Number(scene3D.pull.progress.toFixed(2)),
+    lungeCooldown: Number(state.lungeCooldown.toFixed(2)),
     pulling: scene3D.pull.active && !scene3D.pull.releasing,
     releasing: scene3D.pull.active && scene3D.pull.releasing,
     releaseT: Number((scene3D.pull.releaseT || 0).toFixed(3)),
@@ -1342,6 +1394,9 @@ window.__GAME__ = {
     state.isLunge = lunge;
     state.goldReactionGrace = 0;
     updateHud(true);
+  },
+  setSuspicion: (n) => {
+    state.suspicion = Math.max(0, Math.min(100, n));
   },
   calmProfessor: (sec = 30) => {
     state.warnStage = "writing";

@@ -10,6 +10,25 @@ export const EARLY_NEGO_MIN = 10;         // 조기 협상 최소 가닥
 export const TUITION_GOAL = 500000;       // 에타 벼락부자 휴학 목표 금액
 export const WIG_QTE_LIMIT = 1.0;        // 가발 다시 씌우기 제한 시간 (1.0초)
 
+// v4 손맛: 끝까지 당긴 채 '버텨야' 뽑힘 (초). 놓으면 처음부터 + 교수님이 움찔(의심↑)
+export const PULL_HOLD = { normal: 0.26, gray: 0.42, gold: 0.95, pin: 0.5 };
+
+// v4 의심도: 교수님 머리 위 '?' → '??' → '?!' 로 보임. 얼굴 들이대기는 의심이 쌓였을 때만
+export const SUSPICION = {
+  pluck: { normal: 9, gray: 11, gold: 45, pin: 0 },
+  comboExtra: 4,          // 1초 안에 연달아 뽑으면 한 가닥마다 추가
+  snapBase: 4,            // 덜 뽑고 놓으면 (고무줄 튕김)
+  snapByProgress: 16,
+  hesitatePerSec: 26,     // 어정쩡하게 잡고만 있으면
+  decayWriting: 11,       // 판서 중 손 뗀 상태
+  decayPulling: 3,
+  decayWatch: 30,         // 돌아봤는데 아무것도 없음
+  tier: [30, 55, 80],     // ? / ?? / ?!
+  lungeAt: 80,            // 돌아볼 때 이 이상이면 얼굴 들이대기
+  burstAt: 96,            // 거의 꽉 차면 바로 돌아봄 (최대 100, 매 프레임 조금씩 식으므로 100 비교는 안 걸림)
+  lungeCooldown: 12,
+};
+
 export const HAIR_GRADES = {
   normal: {
     id: "normal",
@@ -70,7 +89,8 @@ export const PROFESSORS = {
     warnFront: 0.46,
     warnFrontSpurt: 0.36,
     watchDur: [1.15, 1.75],
-    fakeChance: 0.08,
+    fakeChance: 0.1,
+    feintChance: 0.28,
     priceMult: 1.35,
     grayCount: 4,
     goldCount: 2,
@@ -93,7 +113,8 @@ export const PROFESSORS = {
     warnFront: 0.62,
     warnFrontSpurt: 0.48,
     watchDur: [1.1, 1.55],
-    fakeChance: 0.0,
+    fakeChance: 0.05,
+    feintChance: 0.15,
     priceMult: 1.0,
     grayCount: 14,
     goldCount: 2,
@@ -116,7 +137,8 @@ export const PROFESSORS = {
     warnFront: 0.52,
     warnFrontSpurt: 0.40,
     watchDur: [1.25, 1.85],
-    fakeChance: 0.36,
+    fakeChance: 0.34,
+    feintChance: 0.22,
     priceMult: 1.15,
     grayCount: 6,
     goldCount: 2,
@@ -133,6 +155,8 @@ export const PROF_LINES = {
     watch: ["이거 시험에 나온다! 다 보고 있어!", "필기들 잘 하고 계시죠…?", "앞자리 자네… 손 왜 들고 있나?"],
     lunge: ["너 지금 내 머리 만졌지?!!", "방금… 분명 뜯기는 느낌 났는데…", "자네… 내 정수리에 손댔지?!"],
     fake: ["…흠. 기분 탓인가.", "잠깐 분필 좀 고르고…"],
+    feint: ["음… 어디까지 했더라", "(분필 뚝)", "에취!"],
+    clutch: ["…방금 뭔가 지나간 것 같은데?"],
     survive: ["…착각이었나. 계속 적게.", "열심히 필기하는구먼."],
     question: ["오, 좋은 질문일세! 칠판에 적어 주지!"],
     spurt: ["자, 시간이 얼마 안 남았다!!"],

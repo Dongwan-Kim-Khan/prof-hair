@@ -1645,3 +1645,11 @@ svg {
     animation: none;
   }
 }
+
+/* v4: 끝까지 당겨 '버티는' 중 */
+.gauge.live .gauge-bg {
+  stroke: rgba(20, 22, 28, 0.6);
+}
+.gauge.live .gauge-arc {
+  stroke-width: 11;
+}
