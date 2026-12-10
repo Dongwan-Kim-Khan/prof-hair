@@ -21,6 +21,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---
-서드파티 오픈소스 및 글꼴 라이선스:
+서드파티 오픈소스·효과음 및 글꼴 라이선스:
 - Three.js r170 (MIT License): vendor/LICENSE-three.txt
+- ZzFX v1.4.0 (MIT License): vendor/LICENSE-zzfx.txt
+- UI Bubble Pop 효과음 (CC0 1.0 Public Domain): assets/LICENSE-cc0.txt
 - Noto Sans KR / Black Han Sans / Teko (SIL OFL 1.1): fonts/OFL-*.txt

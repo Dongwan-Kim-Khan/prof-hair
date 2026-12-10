@@ -25,6 +25,8 @@ python serve.py
 - `?challenge=48&grade=A%2B&t=61.4` : 친구 도전장 배너 및 승패 비교
 - `?prof=hothead|crybaby|wig` : 교수님 성향 지정 플레이
 
-## 오픈소스 라이선스
+## 오픈소스·효과음 라이선스
 - Three.js r170 (`vendor/LICENSE-three.txt`, MIT License)
+- ZzFX v1.4.0 (`vendor/LICENSE-zzfx.txt`, MIT License)
+- UI Bubble Pop (`assets/LICENSE-cc0.txt`, CC0 1.0 Public Domain)
 - Noto Sans KR · Black Han Sans · Teko (`fonts/OFL-*.txt`, SIL Open Font License 1.1)

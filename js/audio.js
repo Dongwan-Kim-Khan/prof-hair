@@ -1,57 +1,144 @@
-// 절차적 Web Audio 효과음 엔진 + 아이패드 사파리 첫 터치 unlock(700ms 폴백)
+// 효과음 엔진: ZzFX(MIT) 프리셋 + CC0 'UI Bubble Pop'(assets/pop.wav) 레이어
+// - ZzFX 모듈은 로드 순간 AudioContext 를 만들기 때문에 동적 import 로 감싸고,
+//   첫 터치 핸들러 안에서 동기적으로 audioSession·resume·무음 버퍼를 호출한다 (700ms 폴백).
 
 const waitUpTo = (promise, ms) =>
   Promise.race([Promise.resolve(promise).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 
+// 구형 사파리: webkitAudioContext 별칭
+try {
+  if (typeof window !== "undefined" && !window.AudioContext && window.webkitAudioContext) {
+    window.AudioContext = window.webkitAudioContext;
+  }
+} catch (_) {}
+
+// ZzFX 파라미터 순서:
+// volume, randomness, frequency, attack, sustain, release, shape, shapeCurve, slide, deltaSlide,
+// pitchJump, pitchJumpTime, repeatTime, noise, modulation, bitCrush, delay, sustainVolume, decay, tremolo, filter
+const P = {
+  pop: [1.1, 0.04, 420, 0.004, 0.02, 0.07, 0, 1.7, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0.7, 0.02],
+  popHi: [0.9, 0.02, 880, 0.002, 0.03, 0.12, 0, 1.4, 30, 0, 440, 0.04, 0, 0, 0, 0, 0, 0.6, 0.02],
+  stretch: [0.45, 0, 150, 0.004, 0.03, 0.04, 2, 1.6, 6, 0, 0, 0, 0, 0, 12, 0, 0, 0.6, 0, 0.4, -1800],
+  boing: [0.8, 0.05, 220, 0.01, 0.06, 0.22, 0, 1.2, -6, 0, 0, 0, 0.05, 0, 0, 0, 0, 0.8, 0, 0.5],
+  ratchet: [0.6, 0.03, 160, 0.01, 0.32, 0.06, 2, 1.2, 9, 0, 0, 0, 0.028, 0, 0, 0, 0, 0.75, 0, 0.6, -2600],
+  snap: [1.2, 0.02, 1500, 0, 0.004, 0.03, 4, 1, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 3200],
+  clack: [0.9, 0.04, 260, 0, 0.01, 0.06, 3, 1, -20, 0, 0, 0, 0, 2, 0, 0, 0, 0.6],
+  chalk: [0.18, 0.4, 2400, 0.005, 0.02, 0.025, 4, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0.5, 0, 0, 3000],
+  warn: [0.7, 0, 960, 0.002, 0.07, 0.07, 5, 0.5, 0, 0, 360, 0.07, 0, 0, 0, 0, 0, 0.8],
+  whoosh: [0.55, 0.1, 180, 0.04, 0.08, 0.18, 4, 1, -4, 0, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, -1200],
+  rip: [1.3, 0.1, 120, 0, 0.06, 0.18, 4, 2, 0, 0, 0, 0, 0.012, 1.6, 0, 0.2, 0, 0.8, 0, 0, 0],
+  slide: [0.9, 0, 1600, 0.04, 0.28, 0.35, 0, 1, -26, 0.6, 0, 0, 0, 0, 0, 0, 0, 0.7],
+  coin: [0.8, 0, 1675, 0, 0.05, 0.22, 1, 1.8, 0, 0, 837, 0.05],
+  buy: [0.7, 0, 523, 0.01, 0.08, 0.18, 1, 1.5, 0, 0, 262, 0.06, 0, 0, 0, 0, 0, 0.7],
+  thud: [1.4, 0.02, 75, 0.002, 0.03, 0.22, 4, 1, -1, 0, 0, 0, 0, 1.2, 0, 0, 0, 0.7, 0, 0, -400],
+  tap: [0.45, 0.02, 720, 0, 0.012, 0.03, 0, 1, 12],
+  creak: [0.55, 0.06, 95, 0.12, 0.42, 0.28, 2, 3, 1.4, 0, 0, 0, 0.05, 0, 9, 0, 0, 0.55, 0, 0.5, -1400],
+  sob: [0.4, 0.05, 430, 0.05, 0.16, 0.22, 0, 1, -1.2, 0, 0, 0, 0.09, 0, 0, 0, 0, 0.6, 0, 0.4],
+  sparkle: [0.6, 0, 1800, 0, 0.04, 0.2, 0, 1, 0, 0, 600, 0.05, 0.07, 0, 0, 0, 0.06, 0.6],
+  trombone: [0.6, 0, 233, 0.04, 0.3, 0.2, 2, 1.4, -0.6, 0, 0, 0, 0.1, 0, 3, 0, 0, 0.6, 0, 0.25, -900],
+  miss: [0.6, 0.04, 300, 0.01, 0.04, 0.2, 0, 1.6, -18, 0, 0, 0, 0, 0, 0, 0, 0, 0.8],
+};
+
 export class SoundEngine {
   constructor() {
+    this.Z = null;
     this.ctx = null;
     this.muted = false;
     this.unlocked = false;
-    this.noiseBuf = null;
+    this.cache = {};
+    this.popBuf = null;
+    this.master = null;
+    this.ready = this._load();
   }
 
-  _ensureCtx() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx({ latencyHint: "interactive" });
-      // 짧은 화이트 노이즈 버퍼 재사용 (분필 사각·가발 뜯김·바람 소리)
-      const sr = this.ctx.sampleRate || 44100;
-      const len = Math.floor(sr * 0.6);
-      const buf = this.ctx.createBuffer(1, len, sr);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-      this.noiseBuf = buf;
+  async _load() {
+    try {
+      const mod = await import("../vendor/ZzFX.js");
+      this.Z = mod.ZZFX;
+      this.ctx = this.Z.audioContext;
+      this.Z.volume = 0.5;
+      // 프리셋 샘플 미리 굽기 (재생 때 할당 최소화)
+      for (const [k, v] of Object.entries(P)) {
+        const arr = v.slice();
+        arr[1] = 0; // 무작위성은 재생 때 playbackRate 로
+        this.cache[k] = this.Z.buildSamples(...arr);
+      }
+      this.cache.bell = this._mixNotes([659.25, 523.25, 587.33, 392.0], 0.26, 0.9);
+      this.cache.chordGood = this._mixNotes([523.25, 659.25, 783.99, 1046.5], 0.08, 0.7);
+      this.cache.ssr = this._mixNotes([987.77, 1318.51, 1567.98, 1975.53], 0.055, 0.45);
+      await this._loadPop();
+    } catch (e) {
+      this.Z = null;
     }
-    return this.ctx;
+  }
+
+  _loadPop() {
+    return new Promise((resolve) => {
+      try {
+        fetch("assets/pop.wav")
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((ab) => {
+            if (!ab || !this.ctx) return resolve();
+            // 콜백형 decodeAudioData (구형 사파리 호환)
+            const done = (buf) => {
+              this.popBuf = buf;
+              resolve();
+            };
+            const p = this.ctx.decodeAudioData(ab, done, () => resolve());
+            if (p && p.catch) p.catch(() => resolve());
+          })
+          .catch(() => resolve());
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  // 종소리처럼 여러 음을 하나의 버퍼로 섞는다
+  _mixNotes(freqs, gap, dur) {
+    const sr = this.Z.sampleRate;
+    const parts = freqs.map((f) => this.Z.buildSamples(0.7, 0, f, 0.005, 0.05, dur, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.05));
+    const len = Math.ceil(gap * sr * (freqs.length - 1)) + Math.max(...parts.map((p) => p.length));
+    const out = new Float32Array(len);
+    parts.forEach((p, i) => {
+      const off = Math.floor(i * gap * sr);
+      for (let k = 0; k < p.length; k++) out[off + k] += p[k] * 0.7;
+    });
+    return out;
   }
 
   // 반드시 터치/클릭 핸들러 안에서 동기로 호출한다.
-  async unlock() {
+  unlock() {
     try {
       if (navigator.audioSession && navigator.audioSession.type !== "playback") {
         navigator.audioSession.type = "playback";
       }
     } catch (_) {}
-
-    const ctx = this._ensureCtx();
-    if (!ctx) return false;
-
+    const ctx = this.ctx;
+    if (!ctx) {
+      // 모듈이 아직이면 로드 후 한 번 더 시도
+      this.ready.then(() => {
+        if (this.ctx && this.ctx.state !== "running") this.ctx.resume().catch(() => {});
+      });
+      return Promise.resolve(false);
+    }
     try {
-      // iOS 무음/잠금 해제용 1샘플 무음 버퍼 재생
       const silent = ctx.createBuffer(1, 1, 22050);
       const src = ctx.createBufferSource();
       src.buffer = silent;
       src.connect(ctx.destination);
       src.start(0);
     } catch (_) {}
-
+    let p = null;
     if (ctx.state !== "running") {
-      await waitUpTo(ctx.resume(), 700);
+      try {
+        p = ctx.resume();
+      } catch (_) {}
     }
-    this.unlocked = ctx.state === "running";
-    return this.unlocked;
+    return waitUpTo(p, 700).then(() => {
+      this.unlocked = ctx.state === "running";
+      return this.unlocked;
+    });
   }
 
   toggleMute() {
@@ -59,189 +146,163 @@ export class SoundEngine {
     return this.muted;
   }
 
-  _ready() {
-    if (this.muted) return null;
-    const ctx = this._ensureCtx();
-    if (!ctx) return null;
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
+  _ok() {
+    if (this.muted || !this.Z || !this.ctx) return false;
+    if (this.ctx.state === "suspended") {
+      try {
+        this.ctx.resume().catch(() => {});
+      } catch (_) {}
+      return false;
     }
-    return ctx;
+    return this.ctx.state === "running";
   }
 
-  _tone(freqStart, freqEnd, dur, type = "sine", vol = 0.14, delay = 0) {
-    const ctx = this._ready();
-    if (!ctx) return;
+  _play(key, vol = 1, rate = 1, jitter = 0.05, pan = 0, delay = 0) {
+    if (!this._ok()) return;
+    const smp = this.cache[key];
+    if (!smp) return;
+    const r = rate * (1 + (Math.random() * 2 - 1) * jitter);
+    const go = () => {
+      try {
+        this.Z.playSamples([smp], vol, r, pan);
+      } catch (_) {}
+    };
+    if (delay > 0) setTimeout(go, delay * 1000);
+    else go();
+  }
+
+  _popWav(vol = 0.9, rate = 1) {
+    if (!this._ok() || !this.popBuf) return false;
     try {
-      const t = ctx.currentTime + delay;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(Math.max(30, freqStart), t);
-      if (freqEnd !== freqStart) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + dur);
-      }
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(vol, t + Math.min(0.015, dur * 0.25));
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    } catch (_) {}
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.popBuf;
+      src.playbackRate.value = rate;
+      const g = this.ctx.createGain();
+      g.gain.value = vol;
+      src.connect(g).connect(this.ctx.destination);
+      src.start();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
-  _noise(dur, filterFreq, q = 3, vol = 0.08, delay = 0) {
-    const ctx = this._ready();
-    if (!ctx || !this.noiseBuf) return;
-    try {
-      const t = ctx.currentTime + delay;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.setValueAtTime(filterFreq, t);
-      filter.Q.setValueAtTime(q, t);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(vol, t + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      src.start(t);
-      src.stop(t + dur + 0.02);
-    } catch (_) {}
-  }
-
+  // ---------- 게임 이벤트 ----------
   uiTap() {
-    this._tone(580, 740, 0.055, "triangle", 0.09);
+    this._play("tap", 0.8, 1, 0.04);
   }
 
   doorCreak() {
-    // 삐걱거리는 나무 문 열림
-    this._tone(165, 295, 0.36, "sawtooth", 0.07, 0.05);
-    this._tone(275, 210, 0.42, "sawtooth", 0.06, 0.36);
-    this._noise(0.18, 520, 2.2, 0.05, 0.02);
+    this._play("creak", 1, 1, 0.03);
+    this._play("clack", 0.5, 0.8, 0, 0, 0.9);
   }
 
   sitDown() {
-    this._tone(150, 75, 0.14, "triangle", 0.16, 0);
-    this._noise(0.1, 320, 1.5, 0.07, 0.02);
+    this._play("thud", 0.7, 1.2, 0.05);
   }
 
   chalkTick() {
-    // 분필 사각 소리 (경고 전조 시 멈추므로 아주 짧고 명료하게)
-    const f = 2200 + Math.random() * 900;
-    this._noise(0.045, f, 6, 0.032);
+    this._play("chalk", 0.7, 1, 0.25);
   }
 
-  stretch(progress = 0.5) {
-    const f = 190 + progress * 240;
-    this._tone(f, f + 35, 0.05, "triangle", 0.045);
+  // 장력 0..1 → 고무줄 팽팽음 (음 높이 상승)
+  stretch(t) {
+    this._play("stretch", 0.6 + t * 0.5, 0.8 + t * 1.1, 0.03);
   }
 
-  pluck(grade = "normal") {
+  snapBack() {
+    this._play("boing", 0.7, 1.1, 0.06);
+  }
+
+  // 뿅! (콤보가 쌓이면 음이 올라간다)
+  pluck(grade = "normal", combo = 0) {
+    const rate = Math.min(1.75, 1 + combo * 0.075);
     if (grade === "pin") {
-      // 쩍—! 가발 벨크로 뜯김
-      this._noise(0.22, 1600, 1.8, 0.22, 0);
-      this._tone(340, 110, 0.2, "sawtooth", 0.14, 0);
+      this.wigRip();
       return;
     }
+    const usedWav = this._popWav(grade === "gold" ? 1 : 0.85, rate * (grade === "gray" ? 1.12 : 1));
+    this._play("pop", usedWav ? 0.55 : 1, rate, 0.04);
+    if (grade === "gray") this._play("popHi", 0.6, rate, 0.02, 0, 0.03);
     if (grade === "gold") {
-      // SSR 황금 가닥: 뿅! + 반짝이는 차임
-      this._tone(420, 1080, 0.12, "sine", 0.2, 0);
-      this._tone(880, 1320, 0.18, "triangle", 0.14, 0.05);
-      this._tone(1320, 1760, 0.22, "sine", 0.13, 0.1);
-      return;
+      this._play("ssr", 0.9, 1, 0, 0, 0.04);
+      this._play("sparkle", 0.5, 1.2, 0, 0, 0.12);
     }
-    if (grade === "gray") {
-      // 새치: 맑은 뿅!
-      this._tone(360, 920, 0.11, "sine", 0.18, 0);
-      this._tone(1040, 1280, 0.09, "triangle", 0.08, 0.04);
-      return;
-    }
-    // 일반 검은 가닥: 탱글한 뿅!
-    this._tone(260, 780, 0.1, "sine", 0.19, 0);
-    this._tone(720, 520, 0.06, "triangle", 0.08, 0.06);
   }
 
   grabberExtend() {
-    this._tone(240, 440, 0.18, "square", 0.06, 0);
-    this._tone(440, 560, 0.12, "triangle", 0.07, 0.12);
+    this._play("ratchet", 0.9, 1, 0.04);
+    this._play("whoosh", 0.5, 1.4, 0.05);
+  }
+
+  grabberSnap() {
+    this._play("snap", 0.9, 1, 0.05);
+    this._play("clack", 0.6, 1.3, 0.05);
   }
 
   grabberRetract() {
-    this._tone(480, 220, 0.18, "triangle", 0.06, 0);
+    this._play("ratchet", 0.6, 0.75, 0.04);
+  }
+
+  grabberMiss() {
+    this._play("miss", 0.8, 1, 0.05);
   }
 
   warnAlert() {
-    // 날카로운 ! 경고음
-    this._tone(740, 880, 0.09, "square", 0.12, 0);
-    this._tone(980, 1180, 0.12, "square", 0.11, 0.09);
+    this._play("warn", 1, 1, 0);
   }
 
   turnAround(isFake = false) {
-    if (isFake) {
-      this._tone(280, 410, 0.14, "triangle", 0.1, 0);
-      return;
-    }
-    this._tone(170, 68, 0.2, "sawtooth", 0.15, 0);
-    this._noise(0.14, 420, 1.5, 0.09, 0);
+    this._play("whoosh", isFake ? 0.5 : 0.9, isFake ? 1.4 : 0.9, 0.05);
+    if (!isFake) this._play("thud", 0.5, 1.6, 0.05, 0, 0.05);
   }
 
-  sob() {
-    this._tone(460, 320, 0.16, "sine", 0.08, 0);
-    this._tone(420, 290, 0.18, "sine", 0.07, 0.2);
+  wigRip() {
+    this._play("rip", 1, 1, 0.03);
+    this._play("thud", 0.6, 2.2, 0.02);
+  }
+
+  wigCover() {
+    this._play("thud", 0.6, 2.5, 0.02);
+    this._play("coin", 0.7, 1.2, 0, 0, 0.06);
   }
 
   windowThrow() {
-    // 만화 슬랩스틱 슝— ✨
-    this._tone(1100, 240, 0.65, "sine", 0.16, 0.05);
-    this._noise(0.45, 900, 1.2, 0.1, 0.08);
-    this._tone(1320, 1980, 0.22, "triangle", 0.11, 0.62);
+    this._play("slide", 1, 1, 0.02);
+    this._play("sparkle", 0.8, 1.3, 0, 0, 0.75);
+  }
+
+  sob() {
+    this._play("sob", 1, 1, 0.08);
+    this._play("sob", 0.8, 0.9, 0.08, 0, 0.24);
   }
 
   bellRing() {
-    // 딩동댕동 학교 종소리
-    const notes = [659.25, 523.25, 587.33, 392.0];
-    notes.forEach((f, idx) => {
-      this._tone(f, f * 0.995, 0.34, "sine", 0.14, idx * 0.22);
-      this._tone(f * 2, f * 1.99, 0.22, "triangle", 0.05, idx * 0.22);
-    });
+    this._play("bell", 1, 1, 0);
   }
 
   stampSlam(good = true) {
-    this._tone(140, 48, 0.22, "triangle", 0.24, 0);
-    this._noise(0.12, 300, 1.2, 0.14, 0);
-    if (good) {
-      this._tone(523.25, 523.25, 0.14, "triangle", 0.12, 0.12);
-      this._tone(659.25, 659.25, 0.14, "triangle", 0.12, 0.22);
-      this._tone(783.99, 783.99, 0.3, "triangle", 0.14, 0.32);
-    } else {
-      // 코믹 실패 트롬본
-      this._tone(246.94, 233.08, 0.22, "sawtooth", 0.09, 0.14);
-      this._tone(220.0, 185.0, 0.42, "sawtooth", 0.1, 0.36);
-    }
+    this._play("thud", 1.3, 0.9, 0.02);
+    this._play("clack", 0.8, 0.8, 0.02);
+    if (good) this._play("chordGood", 0.9, 1, 0, 0, 0.12);
+    else this._play("trombone", 1, 1, 0, 0, 0.14);
   }
 
   coinSell() {
-    this._tone(987.77, 987.77, 0.08, "sine", 0.13, 0);
-    this._tone(1318.51, 1318.51, 0.22, "sine", 0.14, 0.08);
+    this._play("coin", 0.9, 1, 0.03);
   }
 
   buyItem() {
-    this._tone(587.33, 880, 0.12, "triangle", 0.13, 0);
-    this._tone(880, 1174.66, 0.16, "triangle", 0.12, 0.1);
-  }
-
-  wigCoverSuccess() {
-    this._tone(523.25, 783.99, 0.12, "sine", 0.16, 0);
-    this._tone(783.99, 1046.5, 0.22, "triangle", 0.14, 0.1);
+    this._play("buy", 0.9, 1, 0.02);
+    this._play("coin", 0.5, 1.5, 0, 0, 0.08);
   }
 
   overtimeAlert() {
-    this._tone(440, 660, 0.15, "triangle", 0.13, 0);
-    this._tone(660, 880, 0.22, "triangle", 0.13, 0.15);
+    this._play("warn", 0.6, 0.7, 0);
+    this._play("buy", 0.6, 0.8, 0, 0, 0.12);
+  }
+
+  comboTick(combo) {
+    if (combo >= 3) this._play("popHi", 0.35, 1 + combo * 0.05, 0, 0, 0.06);
   }
 }

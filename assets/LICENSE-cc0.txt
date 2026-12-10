@@ -1,0 +1,5 @@
+UI Bubble Pop sound effect ("pop.wav")
+Creator: Qvantor
+Source: https://freesound.org/people/Qvantor/sounds/878245/
+License: Creative Commons 0 (CC0 1.0 Universal Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/

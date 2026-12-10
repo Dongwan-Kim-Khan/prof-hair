@@ -1,1421 +1,2247 @@
-// Three.js 얼빵한 로우폴리 3D 강의실·교수님·가닥·집게팔·책상 아이패드 씬
+// 301호 강의실 3D 씬: 햇살 드는 교실 · 판서하는 교수님 · 컬 머리카락 · 고무줄 당기기 · 자바라 집게팔 · 카메라 리그
 import * as THREE from "../vendor/three.module.min.js";
-import { HAIR_GRADES, SPURT_TIME } from "./constants.js";
+import { HAIR_GRADES } from "./constants.js";
+import {
+  Chalkboard,
+  makeBulletinTexture,
+  makeCeilingTexture,
+  makeClockFaceTexture,
+  makeDeskTopTexture,
+  makeDoorPlateTexture,
+  makeFloorTexture,
+  makeGodRayTexture,
+  makePosterTexture,
+  makeRadialTexture,
+  makeSkyTexture,
+  makeSpriteTexture,
+  makeWainscotTexture,
+  makeWallTexture,
+  FONT,
+} from "./textures.js";
+import {
+  DeskKit,
+  TaperedTube,
+  makeCurlGeometry,
+  makeGrabber,
+  makeIpad,
+  makeProfessor,
+  makeSpeechSprite,
+  makeStudent,
+  mergeStatic,
+  shadowAll,
+  toyMat,
+} from "./models.js";
+import { ParticlePool, PopupLayer } from "./fx.js";
+import {
+  ShakeRig,
+  TweenManager,
+  clamp,
+  damp,
+  easeInOutCubic,
+  easeOutBack,
+  easeOutCubic,
+  lerp,
+  rng,
+  rngRange,
+  smoothNoise,
+} from "./util.js";
 
-function flatMat(color, extra = {}) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.78,
-    metalness: 0.05,
-    flatShading: true,
-    ...extra,
-  });
-}
+const IS_TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
-function makeWoodDesk(isHighlighted = false, accentColor = 0xfbbf24) {
-  const g = new THREE.Group();
-  const topMat = flatMat(isHighlighted ? 0xe7b978 : 0xc79252);
-  const legMat = flatMat(0x566070);
+// 배치 상수
+const PROF_POS = new THREE.Vector3(0, 0.12, -4.65);
+const FRONT_DESK = new THREE.Vector3(0, 0, -3.1);
+const BACK_DESK = new THREE.Vector3(3.3, 0, 2.6);
+const SUN_DIR = new THREE.Vector3(1.0, -0.72, -0.32).normalize();
+const DESK_TOP_Y = 0.79;
 
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.07, 0.74), topMat);
-  top.position.y = 0.74;
-  top.castShadow = true;
-  top.receiveShadow = true;
-  g.add(top);
-
-  const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.04, 0.56), flatMat(0x9a6d3a));
-  shelf.position.y = 0.58;
-  g.add(shelf);
-
-  for (const lx of [-0.5, 0.5]) {
-    for (const lz of [-0.28, 0.28]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.06), legMat);
-      leg.position.set(lx, 0.36, lz);
-      g.add(leg);
-    }
-  }
-
-  // 의자
-  const chair = new THREE.Group();
-  chair.position.set(0, 0, 0.58);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.48), flatMat(0x475569));
-  seat.position.y = 0.44;
-  chair.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.46, 0.06), flatMat(0x334155));
-  back.position.set(0, 0.69, 0.21);
-  chair.add(back);
-  for (const cx of [-0.21, 0.21]) {
-    for (const cz of [-0.18, 0.18]) {
-      const cleg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.05), legMat);
-      cleg.position.set(cx, 0.22, cz);
-      chair.add(cleg);
-    }
-  }
-  g.add(chair);
-
-  // 책상 위 공책/책 소품
-  const book = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.035, 0.26),
-    flatMat(isHighlighted ? 0x60a5fa : 0x64748b)
-  );
-  book.position.set(-0.26, 0.79, -0.05);
-  book.rotation.y = 0.09;
-  g.add(book);
-
-  if (isHighlighted) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.68, 6),
-      new THREE.MeshBasicMaterial({
-        color: accentColor,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.7,
-      })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.02, 0.15);
-    g.add(ring);
-
-    const arrow = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.34, 5),
-      new THREE.MeshBasicMaterial({ color: accentColor })
-    );
-    arrow.rotation.x = Math.PI;
-    arrow.position.set(0, 1.38, 0.05);
-    arrow.name = "seatArrow";
-    g.add(arrow);
-  }
-
-  return g;
-}
-
-function makeClassmateNPC(shirtColor, hairColor) {
-  const g = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), flatMat(shirtColor));
-  torso.position.set(0, 0.72, 0.52);
-  g.add(torso);
-
-  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), flatMat(0xf3c6a5));
-  head.position.set(0, 1.15, 0.5);
-  g.add(head);
-
-  const hair = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21, 0), flatMat(hairColor));
-  hair.position.set(0, 1.22, 0.51);
-  hair.scale.set(1, 0.75, 1);
-  g.add(hair);
-
-  const bubble = new THREE.Group();
-  bubble.position.set(0, 1.62, 0.5);
-  bubble.visible = false;
-  const bPlane = new THREE.Mesh(
-    new THREE.BoxGeometry(0.52, 0.24, 0.06),
-    new THREE.MeshBasicMaterial({ color: 0xffffff })
-  );
-  bubble.add(bPlane);
-  g.add(bubble);
-
-  return { group: g, head, torso, bubble };
-}
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _e1 = new THREE.Euler();
+const _m1 = new THREE.Matrix4();
+const _up = new THREE.Vector3(0, 1, 0);
+const _ndc = new THREE.Vector2();
+const _plane = new THREE.Plane();
 
 export class ClassroomScene {
-  constructor(canvas) {
+  constructor(canvas, popupLayerEl) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: "high-performance",
-      preserveDrawingBuffer: false,
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xdbe7f3);
-    this.scene.fog = new THREE.Fog(0xdbe7f3, 12, 26);
+    this.scene.background = new THREE.Color(0xe9dcc6);
+    this.scene.fog = new THREE.Fog(0xe9dcc6, 14, 30);
 
-    this.camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 45);
-    this.baseFov = 56;
-    this.currentFov = 56;
-    this.camPos = new THREE.Vector3(1.5, 1.66, 5.75);
-    this.camLook = new THREE.Vector3(0.1, 1.5, -2.5);
-    this.targetCamPos = this.camPos.clone();
-    this.targetCamLook = this.camLook.clone();
-
+    this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.05, 60);
+    this.camera.rotation.order = "YXZ";
     this.raycaster = new THREE.Raycaster();
     this.clock = 0;
+    this.tweens = new TweenManager();
+    this.shake = new ShakeRig({ maxOffset: 0.05, maxRoll: 0.03, decay: 1.8 });
 
-    this.strands = [];
-    this.hairHitMeshes = [];
-    this.flyingStrands = [];
-    this.sparkles = [];
-
-    this.pullState = {
-      activeStrand: null,
-      progress: 0,
+    // 카메라 리그
+    this.rig = {
+      mode: "title",
+      pos: new THREE.Vector3(),
+      look: new THREE.Vector3(),
+      basePos: new THREE.Vector3(),
+      baseLook: new THREE.Vector3(),
+      fovBase: 50,
+      fov: 50,
+      fovPunch: 0,
+      zoom: 0, // 장력 줌 (도)
+      lean: 0,
+      leanTarget: 0,
+      hide: 0,
+      scope: 0,
+      snap: true,
     };
-
-    this.grabberState = {
-      active: false,
-      phase: "idle", // idle | extend | retract
-      t: 0,
-      targetStrand: null,
-      targetPos: new THREE.Vector3(),
-      caughtStrandMesh: null,
+    this.aim = {
+      target: new THREE.Vector2(0, 0),
+      cur: new THREE.Vector2(0, 0),
+      vel: new THREE.Vector2(0, 0),
+      world: new THREE.Vector3(),
     };
-
-    this.cinematic = {
-      mode: "none", // none | intro_door | thrown | cry_exit | wig_shock | scapegoat
-      t: 0,
-    };
-
+    this.seat = null;
     this.telescopeOn = false;
     this.hiding = false;
-    this.seat = "front";
+    this.hoverSeat = null;
+    this.locked = null;
+    this.hoverStrand = null;
+    this.ipadHover = false;
+    this.ipadPulse = 0;
+
+    this.tex = {
+      floor: makeFloorTexture(),
+      deskTop: makeDeskTopTexture(),
+      wall: makeWallTexture(),
+      wainscot: makeWainscotTexture(),
+      clock: makeClockFaceTexture(),
+      sky: makeSkyTexture(),
+      blob: makeRadialTexture("rgba(30,18,8,0.5)", "rgba(30,18,8,0)"),
+      ray: makeGodRayTexture(),
+      glint: makeSpriteTexture("glint"),
+      dust: makeSpriteTexture("dust"),
+      ceiling: makeCeilingTexture(),
+    };
 
     this._buildLights();
-    this._buildClassroom();
-    this._buildDoor();
-    this._buildDesksAndNPCs();
-    this._buildDeskIpad();
+    this._buildRoom();
+    this._buildWindows();
+    this._buildBoardWall();
+    this._buildDoorAndHall();
+    this._buildDecor();
+    this._buildDesks();
     this._buildProfessor();
-    this._buildFrontHand();
-    this._buildGrabberArm();
-    this._buildThrownStudent();
+    this._buildPullRig();
+    this._buildIpad();
+    this._buildGrabber();
+    this._buildCinematicProps();
+    this._mergeStaticScene();
+
+    this.particles = new ParticlePool(this.scene, 120);
+    this.popups = new PopupLayer(popupLayerEl, 8);
+    this.flyers = [];
+
+    this.cine = { mode: "none", t: 0 };
+    this.boardReveal = 0;
+    this.boardSet = 0;
 
     this.resize(window.innerWidth, window.innerHeight);
+    this.setMode("title");
   }
 
+  // ------------------------------------------------------------------ 조명
   _buildLights() {
-    const hemi = new THREE.HemisphereLight(0xfef9ec, 0x6b7c93, 1.05);
+    const hemi = new THREE.HemisphereLight(0xfff3dc, 0x8a6a4e, 1.25);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff5e0, 1.2);
-    key.position.set(-4.5, 6.2, 2.5);
-    this.scene.add(key);
+    const sun = new THREE.DirectionalLight(0xffe3b3, 2.9);
+    const center = new THREE.Vector3(0, 0, -0.5);
+    sun.position.copy(center).addScaledVector(SUN_DIR, -14);
+    sun.target.position.copy(center);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(IS_TOUCH ? 1024 : 2048, IS_TOUCH ? 1024 : 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -9;
+    sc.right = 9;
+    sc.top = 8;
+    sc.bottom = -8;
+    sc.near = 1;
+    sc.far = 30;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.025;
+    sun.shadow.radius = 3;
+    this.scene.add(sun, sun.target);
+    this.sun = sun;
 
-    const fill = new THREE.DirectionalLight(0xc7e0ff, 0.55);
-    fill.position.set(4.5, 3.8, 3.0);
+    // 칠판 쪽에서 오는 차가운 림라이트 (교수님 실루엣 분리)
+    const rim = new THREE.DirectionalLight(0xbfdcff, 0.9);
+    rim.position.set(1.5, 3.2, -8);
+    rim.target.position.set(0, 1.6, -3);
+    this.scene.add(rim, rim.target);
+
+    // 교실 안쪽 채움 (따뜻한 반사광)
+    const fill = new THREE.PointLight(0xffe7c2, 6, 9, 1.6);
+    fill.position.set(2.5, 2.9, 1.0);
     this.scene.add(fill);
   }
 
-  _buildClassroom() {
-    // 바닥 (따뜻한 나무 타일)
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(10.6, 0.2, 11.4),
-      flatMat(0xd3a974)
-    );
-    floor.position.set(0, -0.1, -0.1);
+  // ------------------------------------------------------------------ 방
+  _buildRoom() {
+    const floorMat = new THREE.MeshStandardMaterial({ map: this.tex.floor, roughness: 0.48, metalness: 0.02 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 11), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -0.1);
+    floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // 천장 & 벽
-    const wallMat = flatMat(0xf4efe4);
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(10.6, 4.8, 0.25), wallMat);
-    backWall.position.set(0, 2.4, -5.68);
-    this.scene.add(backWall);
+    const wallMat = new THREE.MeshStandardMaterial({ map: this.tex.wall, roughness: 0.9 });
+    this.wallMat = wallMat;
+    const ceilMat = new THREE.MeshStandardMaterial({ map: this.tex.ceiling, roughness: 0.95 });
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 11), ceilMat);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.set(0, 3.5, -0.1);
+    this.scene.add(ceil);
 
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4.8, 11.4), wallMat);
-    rightWall.position.set(5.25, 2.4, -0.1);
-    this.scene.add(rightWall);
-
-    // 뒤쪽 벽 (문 구멍 남기기)
-    const rearLeft = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.8, 0.25), wallMat);
-    rearLeft.position.set(-1.9, 2.4, 5.2);
-    this.scene.add(rearLeft);
-
-    const rearRight = new THREE.Mesh(new THREE.BoxGeometry(2.1, 4.8, 0.25), wallMat);
-    rearRight.position.set(4.2, 2.4, 5.2);
-    this.scene.add(rearRight);
-
-    const rearTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.9, 0.25), wallMat);
-    rearTop.position.set(2.35, 3.85, 5.2);
-    this.scene.add(rearTop);
-
-    // 왼쪽 창문 벽 (개방형 창틀 + 바깥 하늘)
-    const leftLower = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.25, 11.4), wallMat);
-    leftLower.position.set(-5.25, 0.625, -0.1);
-    this.scene.add(leftLower);
-
-    const leftUpper = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.15, 11.4), wallMat);
-    leftUpper.position.set(-5.25, 4.225, -0.1);
-    this.scene.add(leftUpper);
-
-    const leftPillarFront = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.4, 2.2), wallMat);
-    leftPillarFront.position.set(-5.25, 2.45, -4.5);
-    this.scene.add(leftPillarFront);
-
-    const leftPillarBack = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.4, 4.8), wallMat);
-    leftPillarBack.position.set(-5.25, 2.45, 3.0);
-    this.scene.add(leftPillarBack);
-
-    // 바깥 하늘 & 뭉게구름
-    const sky = new THREE.Mesh(
-      new THREE.PlaneGeometry(14, 7),
-      new THREE.MeshBasicMaterial({ color: 0x6ec3ff, side: THREE.DoubleSide })
-    );
-    sky.rotation.y = Math.PI / 2;
-    sky.position.set(-6.4, 2.7, -1.6);
-    this.scene.add(sky);
-
-    for (let i = 0; i < 3; i++) {
-      const cloud = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.65 - i * 0.1, 0),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      cloud.position.set(-6.1, 3.1 + (i % 2) * 0.4, -3.2 + i * 1.4);
-      cloud.scale.set(0.4, 0.7, 1.4);
-      this.scene.add(cloud);
+    // 형광등 패널
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8ea, emissiveIntensity: 1.3 });
+    const lampFrame = toyMat(0xd9d4c8, { flatShading: false });
+    for (const x of [-2.6, 0, 2.6]) {
+      for (const z of [-3.2, -0.2, 2.8]) {
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.42), lampFrame);
+        fr.position.set(x, 3.47, z);
+        const lp = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.02, 0.3), lampMat);
+        lp.position.set(x, 3.44, z);
+        this.scene.add(fr, lp);
+      }
     }
 
-    // 열리는 창문 패널
-    this.windowPivot = new THREE.Group();
-    this.windowPivot.position.set(-5.15, 2.45, -3.25);
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 2.3, 3.5),
-      flatMat(0x94a3b8, { transparent: true, opacity: 0.32 })
-    );
-    frame.position.set(0, 0, 1.75);
-    this.windowPivot.add(frame);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 3.55), flatMat(0xe2e8f0));
-    sill.position.set(0, -1.12, 1.75);
-    this.windowPivot.add(sill);
-    this.scene.add(this.windowPivot);
+    const addWall = (w, h, d, x, y, z, mat = wallMat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.scene.add(m);
+      return m;
+    };
+    this.addWall = addWall;
+    // 오른쪽 벽
+    addWall(0.2, 3.5, 11, 5.3, 1.75, -0.1);
+    // 뒷벽 (문 구멍 x 1.6~2.6, 높이 2.3)
+    addWall(6.8, 3.5, 0.2, -1.8, 1.75, 5.5);
+    addWall(2.6, 3.5, 0.2, 3.9, 1.75, 5.5);
+    addWall(1.0, 1.2, 0.2, 2.1, 2.9, 5.5);
+    // 칠판 벽
+    addWall(10.6, 3.5, 0.2, 0, 1.75, -5.7);
+
+    // 징두리 패널 (아래쪽 초록 판넬)
+    const wMat = new THREE.MeshStandardMaterial({ map: this.tex.wainscot, roughness: 0.6 });
+    const wain = (w, x, z, ry) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.95), wMat);
+      m.position.set(x, 0.475, z);
+      m.rotation.y = ry;
+      m.receiveShadow = true;
+      this.scene.add(m);
+    };
+    wain(11, 5.19, -0.1, -Math.PI / 2);
+    wain(6.8, -1.8, 5.39, Math.PI);
+    wain(2.6, 3.9, 5.39, Math.PI);
+    // 걸레받이
+    const base = toyMat(0x4f3a28);
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 11), base);
+    b1.position.set(5.18, 0.06, -0.1);
+    this.scene.add(b1);
 
     // 교단
-    const podium = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.16, 1.7), flatMat(0xb6864f));
-    podium.position.set(0, 0.08, -4.45);
+    const podiumMat = new THREE.MeshStandardMaterial({ map: this.tex.floor, color: 0xc89a6a, roughness: 0.5 });
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.12, 1.9), podiumMat);
+    podium.position.set(0, 0.06, -4.7);
+    podium.receiveShadow = true;
+    podium.castShadow = true;
     this.scene.add(podium);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.03, 0.06), toyMat(0x7a5232));
+    lip.position.set(0, 0.12, -3.76);
+    this.scene.add(lip);
 
-    const lectern = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.06, 0.62), flatMat(0x8c5f32));
-    lectern.position.set(-2.15, 0.69, -4.15);
+    // 교탁
+    const lectern = new THREE.Group();
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.0, 0.58), toyMat(0x8a5a33, { flatShading: false, roughness: 0.55 }));
+    lb.position.y = 0.62;
+    const lt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.05, 0.66), toyMat(0x6e4526, { flatShading: false }));
+    lt.position.y = 1.14;
+    const lap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.24), new THREE.MeshStandardMaterial({ color: 0xc9cdd3, metalness: 0.7, roughness: 0.3 }));
+    lap.position.set(0.1, 1.18, 0);
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.1, 10), toyMat(0xf4f1ea, { flatShading: false }));
+    mug.position.set(-0.3, 1.21, 0.1);
+    lectern.add(lb, lt, lap, mug);
+    lectern.position.set(-2.4, 0, -4.1);
+    lectern.rotation.y = 0.15;
+    shadowAll(lectern);
     this.scene.add(lectern);
-
-    // 칠판 프레임 + CanvasTexture
-    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.02, 0.1), flatMat(0x7c532c));
-    boardFrame.position.set(0, 2.05, -5.5);
-    this.scene.add(boardFrame);
-
-    this.boardCanvas = document.createElement("canvas");
-    this.boardCanvas.width = 1024;
-    this.boardCanvas.height = 384;
-    this.boardCtx = this.boardCanvas.getContext("2d");
-    this.boardTex = new THREE.CanvasTexture(this.boardCanvas);
-    this.boardTex.colorSpace = THREE.SRGBColorSpace;
-
-    const boardFace = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.52, 1.78),
-      new THREE.MeshBasicMaterial({ map: this.boardTex })
-    );
-    boardFace.position.set(0, 2.05, -5.43);
-    this.scene.add(boardFace);
-
-    // 칠판 위 3D 벽시계
-    this.wallClockGroup = new THREE.Group();
-    this.wallClockGroup.position.set(0, 3.36, -5.43);
-
-    this.clockRimMat = flatMat(0x334155);
-    const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 16), this.clockRimMat);
-    clockRim.rotation.x = Math.PI / 2;
-    this.wallClockGroup.add(clockRim);
-
-    const clockFace = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.35, 0.35, 0.11, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
-    );
-    clockFace.rotation.x = Math.PI / 2;
-    clockFace.position.z = 0.01;
-    this.wallClockGroup.add(clockFace);
-
-    this.hourPivot = new THREE.Group();
-    this.hourPivot.position.z = 0.08;
-    const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.17, 0.02), new THREE.MeshBasicMaterial({ color: 0x0f172a }));
-    hourHand.position.y = 0.075;
-    this.hourPivot.add(hourHand);
-    this.wallClockGroup.add(this.hourPivot);
-
-    this.minPivot = new THREE.Group();
-    this.minPivot.position.z = 0.09;
-    const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.26, 0.02), new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
-    minHand.position.y = 0.11;
-    this.minPivot.add(minHand);
-    this.wallClockGroup.add(this.minPivot);
-
-    this.scene.add(this.wallClockGroup);
   }
 
-  _buildDoor() {
-    this.doorPivot = new THREE.Group();
-    this.doorPivot.position.set(1.5, 0, 5.15);
-
-    const woodMat = flatMat(0x8d5b33);
-    // 창문 구멍이 실제로 뚫린 교실 문 프레임
-    const leftStile = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.85, 0.1), woodMat);
-    leftStile.position.set(0.225, 1.425, 0);
-    const rightStile = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.85, 0.1), woodMat);
-    rightStile.position.set(1.425, 1.425, 0);
-    const bottomRail = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.59, 0.1), woodMat);
-    bottomRail.position.set(0.825, 0.795, 0);
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.48, 0.1), woodMat);
-    topRail.position.set(0.825, 2.61, 0);
-    this.doorPivot.add(leftStile, rightStile, bottomRail, topRail);
-
-    // 교실 문 위 반투명 유리창
-    const doorGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75, 0.78, 0.04),
-      flatMat(0xbae6fd, { transparent: true, opacity: 0.28 })
-    );
-    doorGlass.position.set(0.825, 1.98, 0);
-    this.doorPivot.add(doorGlass);
-
-    // 문 손잡이 & 301호 팻말
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.18), flatMat(0xfbbf24));
-    handle.position.set(1.42, 1.15, 0.06);
-    this.doorPivot.add(handle);
-
-    const plateCanvas = document.createElement("canvas");
-    plateCanvas.width = 256;
-    plateCanvas.height = 96;
-    const pctx = plateCanvas.getContext("2d");
-    pctx.fillStyle = "#1e293b";
-    pctx.fillRect(0, 0, 256, 96);
-    pctx.strokeStyle = "#fbbf24";
-    pctx.lineWidth = 6;
-    pctx.strokeRect(6, 6, 244, 84);
-    pctx.fillStyle = "#f8fafc";
-    pctx.font = 'bold 42px "NotoKR", sans-serif';
-    pctx.textAlign = "center";
-    pctx.textBaseline = "middle";
-    pctx.fillText("301호", 128, 48);
-    const plateTex = new THREE.CanvasTexture(plateCanvas);
-    plateTex.colorSpace = THREE.SRGBColorSpace;
-    const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.65, 0.24),
-      new THREE.MeshBasicMaterial({ map: plateTex })
-    );
-    plate.position.set(0.825, 2.52, 0.06);
-    this.doorPivot.add(plate);
-
-    this.scene.add(this.doorPivot);
-  }
-
-  _buildDesksAndNPCs() {
-    this.seatTargets = [];
-
-    // 선택 가능한 빈 책상 1: 맨 앞자리 (교수님 바로 뒤)
-    this.frontDesk = makeWoodDesk(true, 0xf97316);
-    this.frontDesk.position.set(0.0, 0, -1.95);
-    this.frontDesk.userData.seat = "front";
-    this.scene.add(this.frontDesk);
-
-    const frontHit = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 1.5, 1.25),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    );
-    frontHit.position.set(0, 0.78, 0.12);
-    frontHit.userData.seat = "front";
-    this.frontDesk.add(frontHit);
-    this.seatTargets.push(frontHit);
-
-    // 선택 가능한 빈 책상 2곳: 맨 뒷줄 오른쪽 구석 (망원경 소품 포함)
-    this.backDesk = makeWoodDesk(true, 0x38bdf8);
-    this.backDesk.position.set(1.35, 0, 1.85);
-    this.backDesk.userData.seat = "back";
-    this.scene.add(this.backDesk);
-
-    const scopeProp = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.38, 8), flatMat(0x0284c7));
-    scopeProp.rotation.x = Math.PI / 2 - 0.15;
-    scopeProp.position.set(-0.22, 0.85, -0.05);
-    this.backDesk.add(scopeProp);
-
-    const backHit = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 1.5, 1.25),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    );
-    backHit.position.set(0, 0.78, 0.12);
-    backHit.userData.seat = "back";
-    this.backDesk.add(backHit);
-    this.seatTargets.push(backHit);
-
-    // 나머지 책상 + 얼빵한 NPC 동급생들
-    const otherCoords = [
-      [-2.15, -1.95, 0x3b82f6, 0x1e293b],
-      [2.15, -1.95, 0x10b981, 0x451a03],
-      [-2.25, 0.05, 0xec4899, 0x27272a],
-      [-0.95, 0.05, 0xf59e0b, 0x3f2310],
-      [2.15, 0.05, 0x8b5cf6, 0x18181b],
-      [-1.85, 2.05, 0x06b6d4, 0x292524],
-    ];
-    this.npcs = [];
-    otherCoords.forEach(([x, z, shirt, hair], idx) => {
-      const desk = makeWoodDesk(false);
-      desk.position.set(x, 0, z);
-      this.scene.add(desk);
-      const npc = makeClassmateNPC(shirt, hair);
-      npc.group.position.set(x, 0, z);
-      this.scene.add(npc.group);
-      this.npcs.push(npc);
-      if (idx === 1) this.scapegoatNPC = npc; // 앞자리 옆 친구 (희생양 타겟)
+  _buildWindows() {
+    // 왼쪽 벽: 창 3개 (z 중심 -3.6, -0.6, 2.4, 폭 2.0, 높이 0.95~2.85)
+    const X = -5.3;
+    const centers = [-3.6, -0.6, 2.4];
+    const W = 2.0;
+    const y0 = 0.95;
+    const y1 = 2.85;
+    this.addWall(0.2, y0, 11, X, y0 / 2, -0.1);
+    this.addWall(0.2, 3.5 - y1, 11, X, (y1 + 3.5) / 2, -0.1);
+    const edges = [-5.6, ...centers.flatMap((c) => [c - W / 2, c + W / 2]), 5.4];
+    for (let i = 0; i < edges.length; i += 2) {
+      const a = edges[i];
+      const b = edges[i + 1];
+      if (b - a > 0.01) this.addWall(0.2, y1 - y0, b - a, X, (y0 + y1) / 2, (a + b) / 2);
+    }
+    // 창틀·격자 (그림자로 바닥에 창살 무늬가 진다)
+    const frameMat = toyMat(0xf7f4ee, { flatShading: false, roughness: 0.4 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.1, depthWrite: false });
+    this.windowSash = null;
+    centers.forEach((c, idx) => {
+      const g = new THREE.Group();
+      g.position.set(X + 0.02, 0, c);
+      const parts = [
+        [0.08, 0.08, W, 0, y0 + 0.04, 0],
+        [0.08, 0.08, W, 0, y1 - 0.04, 0],
+        [0.08, y1 - y0, 0.08, 0, (y0 + y1) / 2, -W / 2 + 0.04],
+        [0.08, y1 - y0, 0.08, 0, (y0 + y1) / 2, W / 2 - 0.04],
+        [0.06, y1 - y0, 0.05, 0, (y0 + y1) / 2, 0],
+        [0.06, 0.05, W, 0, y0 + (y1 - y0) * 0.62, 0],
+      ];
+      for (const [w, h, d, x, y, z] of parts) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        g.add(m);
+      }
+      // 창턱
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, W + 0.1), frameMat);
+      sill.position.set(0.12, y0 - 0.02, 0);
+      sill.receiveShadow = true;
+      g.add(sill);
+      // 열리는 유리창 (가운데 창 = 투척 연출용)
+      const sash = new THREE.Group();
+      sash.position.set(0, 0, -W / 2 + 0.04);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(W / 2 - 0.06, y1 - y0 - 0.1), glassMat);
+      glass.rotation.y = Math.PI / 2;
+      glass.position.set(0.0, (y0 + y1) / 2, W / 4);
+      sash.add(glass);
+      g.add(sash);
+      if (idx === 1) this.windowSash = sash;
+      this.scene.add(g);
+      // 창가 화분
+      if (idx !== 1) {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.16, 8), toyMat(0xc8643c));
+        pot.position.set(X + 0.16, y0 + 0.08, c + 0.55);
+        const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), toyMat(0x4f9a56));
+        leaf.position.set(X + 0.16, y0 + 0.28, c + 0.55);
+        leaf.scale.set(1, 1.3, 1);
+        shadowAll(pot);
+        shadowAll(leaf);
+        this.scene.add(pot, leaf);
+      }
     });
+
+    // 바깥 하늘 (흐르는 구름)
+    const skyMat = new THREE.MeshBasicMaterial({ map: this.tex.sky, toneMapped: false, fog: false });
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(22, 8), skyMat);
+    sky.rotation.y = Math.PI / 2;
+    sky.position.set(-9.5, 2.2, -0.5);
+    this.scene.add(sky);
+    this.skyTex = this.tex.sky;
+
+    // 사선 햇살 기둥 (God-ray)
+    const rayMat = new THREE.MeshBasicMaterial({
+      map: this.tex.ray,
+      color: 0xffe2a8,
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      fog: false,
+    });
+    this.rays = [];
+    const rayLen = 6.2;
+    const geo = new THREE.PlaneGeometry(1.7, rayLen);
+    geo.translate(0, -rayLen / 2, 0);
+    _q1.setFromUnitVectors(new THREE.Vector3(0, -1, 0), SUN_DIR);
+    for (const c of centers) {
+      for (let k = 0; k < 2; k++) {
+        const m = new THREE.Mesh(geo, rayMat.clone());
+        m.position.set(X + 0.1, 2.5, c);
+        m.quaternion.copy(_q1);
+        m.rotateY(k === 0 ? 0.6 : -0.9);
+        m.renderOrder = 2;
+        this.scene.add(m);
+        this.rays.push(m);
+      }
+    }
+
+    // 햇살 속 먼지
+    const N = IS_TOUCH ? 90 : 160;
+    const pos = new Float32Array(N * 3);
+    this.dustSeeds = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+      const c = centers[i % 3];
+      const t = rng() * 4.5;
+      pos[i * 3] = X + 0.3 + SUN_DIR.x * t + rngRange(-0.3, 0.3);
+      pos[i * 3 + 1] = 2.3 + SUN_DIR.y * t + rngRange(-0.4, 0.4);
+      pos[i * 3 + 2] = c + SUN_DIR.z * t + rngRange(-0.7, 0.7);
+      this.dustSeeds[i * 4] = pos[i * 3];
+      this.dustSeeds[i * 4 + 1] = pos[i * 3 + 1];
+      this.dustSeeds[i * 4 + 2] = pos[i * 3 + 2];
+      this.dustSeeds[i * 4 + 3] = rng() * 100;
+    }
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.dust = new THREE.Points(
+      dg,
+      new THREE.PointsMaterial({
+        map: this.tex.dust,
+        size: 0.045,
+        color: 0xfff2d0,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    this.dust.frustumCulled = false;
+    this.scene.add(this.dust);
   }
 
-  _buildDeskIpad() {
-    this.deskIpadGroup = new THREE.Group();
-    this.ipadCanvas = document.createElement("canvas");
-    this.ipadCanvas.width = 256;
-    this.ipadCanvas.height = 192;
-    this.ipadCtx = this.ipadCanvas.getContext("2d");
-    this.ipadTex = new THREE.CanvasTexture(this.ipadCanvas);
-    this.ipadTex.colorSpace = THREE.SRGBColorSpace;
+  _buildBoardWall() {
+    // 칠판
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(5.3, 1.72, 0.08), toyMat(0x8a5a33, { flatShading: false, roughness: 0.5 }));
+    frame.position.set(0, 1.78, -5.56);
+    frame.castShadow = true;
+    this.scene.add(frame);
+    this.board = new Chalkboard();
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 1.56), new THREE.MeshStandardMaterial({ map: this.board.texture, roughness: 0.85 }));
+    face.position.set(0, 1.78, -5.51);
+    face.receiveShadow = true;
+    this.scene.add(face);
+    // 분필 받이 + 지우개 + 색분필
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.04, 0.14), toyMat(0x7a4d2c, { flatShading: false }));
+    tray.position.set(0, 0.95, -5.45);
+    tray.castShadow = true;
+    this.scene.add(tray);
+    const eraser = (x) => {
+      const g = new THREE.Group();
+      const felt = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.09), toyMat(0x3a4252));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.09), toyMat(0xd9b38a));
+      top.position.y = 0.04;
+      g.add(felt, top);
+      g.position.set(x, 0.995, -5.44);
+      shadowAll(g);
+      this.scene.add(g);
+    };
+    eraser(-1.6);
+    eraser(1.9);
+    [0xffffff, 0xffe066, 0xff8fa3, 0x8fd3ff, 0xffffff].forEach((c, i) => {
+      const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.1, 6), toyMat(c));
+      ch.rotation.z = Math.PI / 2;
+      ch.rotation.y = (i - 2) * 0.2;
+      ch.position.set(0.4 + i * 0.13, 0.985, -5.43);
+      this.scene.add(ch);
+    });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.31, 0.026), flatMat(0x1e293b));
-    this.deskIpadGroup.add(body);
+    // 벽시계 (칠판 위)
+    const clock = new THREE.Group();
+    clock.position.set(0, 2.98, -5.58);
+    this.clockRimMat = new THREE.MeshStandardMaterial({ color: 0x2b3440, roughness: 0.35, metalness: 0.3 });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.045, 10, 40), this.clockRimMat);
+    rim.position.z = 0.05;
+    const backPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 40), this.clockRimMat);
+    backPlate.rotation.x = Math.PI / 2;
+    const faceM = new THREE.Mesh(new THREE.CircleGeometry(0.3, 48), new THREE.MeshStandardMaterial({ map: this.tex.clock, roughness: 0.6 }));
+    faceM.position.z = 0.035;
+    clock.add(backPlate, rim, faceM);
+    const handMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+    const mkHand = (len, w, z, mat) => {
+      const p = new THREE.Group();
+      p.position.z = z;
+      const h = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.008), mat);
+      h.position.y = len * 0.4;
+      p.add(h);
+      clock.add(p);
+      return p;
+    };
+    this.hourHand = mkHand(0.16, 0.026, 0.045, handMat);
+    this.minHand = mkHand(0.25, 0.018, 0.05, handMat);
+    this.secHand = mkHand(0.27, 0.007, 0.055, new THREE.MeshStandardMaterial({ color: 0xe53935 }));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 10), handMat);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.z = 0.06;
+    clock.add(cap);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.3, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, roughness: 0.0, metalness: 0.2, depthWrite: false }));
+    glass.position.z = 0.07;
+    clock.add(glass);
+    shadowAll(clock, true, false);
+    this.scene.add(clock);
+    this.clockGroup = clock;
 
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.37, 0.26),
-      new THREE.MeshBasicMaterial({ map: this.ipadTex })
-    );
-    screen.position.z = 0.015;
-    this.deskIpadGroup.add(screen);
-
-    // 터치하기 쉽게 넉넉한 히트 박스
-    this.ipadHitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.56, 0.44, 0.16),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    );
-    this.ipadHitMesh.userData.isIpad = true;
-    this.deskIpadGroup.add(this.ipadHitMesh);
-
-    // 3D 아이패드 받침 스탠드
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.14), flatMat(0x64748b));
-    stand.position.set(0, -0.14, -0.05);
-    this.deskIpadGroup.add(stand);
-
-    this.deskIpadGroup.visible = false;
-    this.scene.add(this.deskIpadGroup);
+    // 스피커·태극기 대신 중립 소품: 시간표 액자
+    const notice = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9), new THREE.MeshStandardMaterial({ map: makePosterTexture("시험", "기간\n정숙", "#2e5d8c", "#ffffff"), roughness: 0.7 }));
+    notice.position.set(3.6, 1.9, -5.59);
+    this.scene.add(notice);
   }
 
+  _buildDoorAndHall() {
+    // 문 (경첩 x=1.6, 폭 1.0, 높이 2.3) — 교실 안쪽으로 열린다
+    this.doorPivot = new THREE.Group();
+    this.doorPivot.position.set(1.6, 0, 5.5);
+    const woodMat = toyMat(0x9a6438, { flatShading: false, roughness: 0.55 });
+    const panel = new THREE.Group();
+    const parts = [
+      [0.16, 2.3, 0.06, 0.08, 1.15],
+      [0.16, 2.3, 0.06, 0.92, 1.15],
+      [0.68, 1.25, 0.06, 0.5, 0.625],
+      [0.68, 0.3, 0.06, 0.5, 2.15],
+    ];
+    for (const [w, h, d, x, y] of parts) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), woodMat);
+      m.position.set(x, y, 0);
+      panel.add(m);
+    }
+    const dGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.75), new THREE.MeshStandardMaterial({ color: 0xbfe2ff, transparent: true, opacity: 0.25, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }));
+    dGlass.position.set(0.5, 1.63, 0);
+    panel.add(dGlass);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd8b04a, metalness: 0.8, roughness: 0.25 }));
+    knob.position.set(0.86, 1.05, 0.06);
+    const knob2 = knob.clone();
+    knob2.position.z = -0.06;
+    panel.add(knob, knob2);
+    shadowAll(panel);
+    this.doorPivot.add(panel);
+    this.scene.add(this.doorPivot);
+    // 문틀
+    const fm = toyMat(0x6e4526, { flatShading: false });
+    for (const [w, h, x, y] of [
+      [0.08, 2.34, 1.58, 1.17],
+      [0.08, 2.34, 2.62, 1.17],
+      [1.12, 0.08, 2.1, 2.34],
+    ]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.26), fm);
+      m.position.set(x, y, 5.5);
+      this.scene.add(m);
+    }
+    // 복도 (인트로용)
+    const hallFloor = new THREE.Mesh(new THREE.PlaneGeometry(7, 4.5), new THREE.MeshStandardMaterial({ color: 0xcfc6b6, roughness: 0.35 }));
+    hallFloor.rotation.x = -Math.PI / 2;
+    hallFloor.position.set(2.1, 0.001, 7.85);
+    hallFloor.receiveShadow = true;
+    this.scene.add(hallFloor);
+    const hallCeil = new THREE.Mesh(new THREE.PlaneGeometry(7, 4.5), new THREE.MeshStandardMaterial({ color: 0xf2efe8 }));
+    hallCeil.rotation.x = Math.PI / 2;
+    hallCeil.position.set(2.1, 3.0, 7.85);
+    this.scene.add(hallCeil);
+    const hallLamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.03, 0.3), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.2 }));
+    hallLamp.position.set(2.1, 2.98, 7.2);
+    this.scene.add(hallLamp);
+    const hallLight = new THREE.PointLight(0xfff1dc, 5, 6, 1.5);
+    hallLight.position.set(2.1, 2.6, 7.2);
+    this.scene.add(hallLight);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.19), new THREE.MeshBasicMaterial({ map: makeDoorPlateTexture() }));
+    plate.position.set(2.1, 2.58, 5.61);
+    plate.rotation.y = Math.PI;
+    plate.rotation.y = 0;
+    this.scene.add(plate);
+    const hallPoster = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.8), new THREE.MeshStandardMaterial({ map: makePosterTexture("기말", "D-3\n화이팅", "#e25b45", "#ffffff") }));
+    hallPoster.position.set(3.4, 1.6, 5.61);
+    this.scene.add(hallPoster);
+  }
+
+  _buildDecor() {
+    const bulletin = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.35), new THREE.MeshStandardMaterial({ map: makeBulletinTexture(), roughness: 0.85 }));
+    bulletin.position.set(5.19, 1.75, -0.8);
+    bulletin.rotation.y = -Math.PI / 2;
+    this.scene.add(bulletin);
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.0), new THREE.MeshStandardMaterial({ map: makePosterTexture("A+", "포기하지\n말자", "#f2b53c", "#2b2b2b") }));
+    poster.position.set(5.19, 1.8, 2.2);
+    poster.rotation.y = -Math.PI / 2;
+    this.scene.add(poster);
+    // 사물함
+    const lockerMat = toyMat(0x6c8fb3, { flatShading: false, roughness: 0.45, metalness: 0.2 });
+    for (let i = 0; i < 6; i++) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.45), lockerMat);
+      l.position.set(-2.8 + i * 0.52, 0.55, 5.15);
+      shadowAll(l);
+      this.scene.add(l);
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.02), toyMat(0x2b3440));
+      h.position.set(-2.62 + i * 0.52, 0.7, 4.92);
+      this.scene.add(h);
+    }
+  }
+
+  // ------------------------------------------------------------------ 책상·학생
+  _buildDesks() {
+    this.deskKit = new DeskKit(this.tex.deskTop);
+    this.blobMat = new THREE.MeshBasicMaterial({ map: this.tex.blob, transparent: true, depthWrite: false, toneMapped: false });
+    this.blobGeo = new THREE.PlaneGeometry(1, 1);
+    const blob = (x, z, sx, sz) => {
+      const m = new THREE.Mesh(this.blobGeo, this.blobMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.006, z);
+      m.scale.set(sx, sz, 1);
+      m.renderOrder = 1;
+      this.scene.add(m);
+      return m;
+    };
+    this.blob = blob;
+
+    const xs = [-3.3, -1.65, 0, 1.65, 3.3];
+    const zs = [-3.1, -1.3, 0.5, 2.6];
+    const shirts = [0x3b82c4, 0xe25b45, 0x5aa469, 0xf2b53c, 0x8e6cc4, 0x2fa3a8, 0xe07aa0, 0x5c6b7a, 0xf08c3a];
+    const hairs = [0x2a2420, 0x3b2a1e, 0x1a1a1f, 0x6b4a2e, 0x2d2230];
+    const empty = new Set(["1.65,2.6", "-3.3,2.6", "0,0.5", "-3.3,-1.3"]);
+    this.students = [];
+    let si = 0;
+    for (const z of zs) {
+      for (const x of xs) {
+        const isFront = x === FRONT_DESK.x && z === FRONT_DESK.z;
+        const isBack = x === BACK_DESK.x && z === BACK_DESK.z;
+        const desk = this.deskKit.make({ seatColor: si, books: 1 + (si % 2), rand: rng });
+        desk.position.set(x, 0, z);
+        this.scene.add(desk);
+        blob(x, z + 0.25, 1.5, 1.4);
+        if (isFront) this.frontDesk = desk;
+        else if (isBack) this.backDesk = desk;
+        else if (!empty.has(`${x},${z}`)) {
+          const st = makeStudent({
+            shirt: shirts[si % shirts.length],
+            hair: hairs[(si * 3) % hairs.length],
+            style: si % 4,
+            skin: si % 4,
+          });
+          st.group.position.set(x, 0, z);
+          st.mode = si % 5; // 0 필기 1 졸기 2 폰 3 필기 4 두리번
+          st.phase = si * 1.7;
+          this.scene.add(st.group);
+          this.students.push(st);
+          if (x === -1.65 && z === -3.1) this.scapegoat = st;
+        }
+        si++;
+      }
+    }
+
+    // 자리 선택 하이라이트 (발광 상판 + 바닥 링 + 히트박스)
+    this.seatFx = {};
+    this.seatHits = [];
+    for (const [key, desk, color] of [
+      ["front", this.frontDesk, 0xff9a3c],
+      ["back", this.backDesk, 0x3cc8ff],
+    ]) {
+      const glow = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.07, 0.7),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+      );
+      glow.position.y = 0.77;
+      desk.add(glow);
+      const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.92, 48), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 0.012, 0.25);
+      desk.add(ring);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.78, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, depthWrite: false, toneMapped: false }));
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(0, 0.01, 0.25);
+      desk.add(disc);
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.6, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.set(0, 0.8, 0.25);
+      hit.userData.seat = key;
+      desk.add(hit);
+      this.seatHits.push(hit);
+      this.seatFx[key] = { glow, ring, ringMat, disc, on: 0, hover: 0 };
+    }
+    // 뒷자리 책상 위 망원경 소품
+    const scope = new THREE.Group();
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 0.42, 12), toyMat(0x2c6aa0, { flatShading: false, roughness: 0.35 }));
+    tube.rotation.x = Math.PI / 2;
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x9fd8ff, metalness: 0.5, roughness: 0.05 }));
+    lens.rotation.x = Math.PI / 2;
+    lens.position.z = -0.22;
+    scope.add(tube, lens);
+    scope.position.set(-0.3, 0.86, 0.05);
+    scope.rotation.y = 0.5;
+    shadowAll(scope);
+    this.backDesk.add(scope);
+    this.scopeProp = scope;
+  }
+
+  // ------------------------------------------------------------------ 교수님
   _buildProfessor() {
-    this.profGroup = new THREE.Group();
-    this.profGroup.position.set(0, 0.16, -3.55);
+    this.prof = makeProfessor();
+    this.prof.root.position.copy(PROF_POS);
+    this.scene.add(this.prof.root);
+    this.profBlob = this.blob(PROF_POS.x, PROF_POS.z, 1.0, 0.8);
+    this.profBlob.position.y = 0.126;
 
-    // 다리
-    const legMat = flatMat(0x1e293b);
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.22), legMat);
-    legL.position.set(-0.15, 0.36, 0);
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.22), legMat);
-    legR.position.set(0.15, 0.36, 0);
-    this.profGroup.add(legL, legR);
-
-    // 몸통 (자켓)
-    this.profJacketMat = flatMat(0x3b4d63);
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.78, 0.38), this.profJacketMat);
-    torso.position.set(0, 1.08, 0);
-    this.profGroup.add(torso);
-
-    // 넥타이 (앞면에만 보임 -> 뒤돌아봤을 때 확실한 포인트)
-    this.profTieMat = flatMat(0xd93838);
-    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.06), this.profTieMat);
-    tie.position.set(0, 1.12, -0.2);
-    this.profGroup.add(tie);
-
-    // 오른팔 (분필 판서 관절)
-    this.profRightArm = new THREE.Group();
-    this.profRightArm.position.set(0.4, 1.38, 0);
-    const upperR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.16), this.profJacketMat);
-    upperR.position.set(0, -0.18, -0.16);
-    upperR.rotation.x = 0.72;
-    const chalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.11, 6), flatMat(0xffffff));
-    chalk.position.set(0, -0.34, -0.34);
-    chalk.rotation.x = Math.PI / 2;
-    this.profRightArm.add(upperR, chalk);
-    this.profGroup.add(this.profRightArm);
-
-    // 왼팔
-    this.profLeftArm = new THREE.Group();
-    this.profLeftArm.position.set(-0.4, 1.38, 0);
-    const upperL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.16), this.profJacketMat);
-    upperL.position.set(0, -0.22, 0);
-    this.profLeftArm.add(upperL);
-    this.profGroup.add(this.profLeftArm);
-
-    // 머리 그룹 (뒤통수·정수리·얼굴·가발)
-    this.profHeadGroup = new THREE.Group();
-    this.profHeadGroup.position.set(0, 1.72, 0);
-    this.profGroup.add(this.profHeadGroup);
-
-    // 각진 얼굴/머리통
-    this.profSkinMat = flatMat(0xf4c7a3);
-    const headBase = new THREE.Mesh(new THREE.DodecahedronGeometry(0.31, 0), this.profSkinMat);
-    headBase.scale.set(0.96, 1.08, 0.96);
-    this.profHeadGroup.add(headBase);
-
-    // 안경 + 눈 (교수님이 칠판 볼 때 -Z 방향이 앞면!)
-    const glassMat = flatMat(0x0f172a);
-    const lensL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), glassMat);
-    lensL.position.set(-0.1, 0.03, -0.28);
-    const lensR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), glassMat);
-    lensR.position.set(0.1, 0.03, -0.28);
-    this.profHeadGroup.add(lensL, lensR);
-
-    // 정수리 반짝 하이라이트 (4~5단계 또는 가발 벗겨짐 시 빛남)
-    this.crownShine = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.11, 0),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    );
-    this.crownShine.position.set(0.08, 0.39, 0.04);
-    this.crownShine.visible = false;
-    this.profHeadGroup.add(this.crownShine);
-
-    // 가발/모발 캡 (가발핀 걸리면 통째로 위로 들림!)
-    this.wigCapGroup = new THREE.Group();
-    this.profHairMat = flatMat(0x22252e);
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.325, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      this.profHairMat
-    );
-    cap.position.y = 0.03;
-    this.wigCapGroup.add(cap);
-    this.profHeadGroup.add(this.wigCapGroup);
-
-    // 귀 옆 머리 (가발 벗겨져도 남는 옆머리)
-    const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.16), this.profHairMat);
-    sideL.position.set(-0.29, 0.02, 0.04);
-    const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.16), this.profHairMat);
-    sideR.position.set(0.29, 0.02, 0.04);
-    this.profHeadGroup.add(sideL, sideR);
-
-    // 머리카락 가닥 부모 (머리 회전을 따라감)
-    this.hairContainer = new THREE.Group();
-    this.profHeadGroup.add(this.hairContainer);
-
-    // 3D 경고 `!` 표식
-    this.warnMark = new THREE.Group();
-    this.warnMark.position.set(0, 2.38, 0);
-    this.warnMark.visible = false;
-    const exTop = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    exTop.position.y = 0.16;
-    const exDot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    exDot.position.y = -0.1;
-    this.warnMark.add(exTop, exDot);
-    this.profGroup.add(this.warnMark);
-
-    this.scene.add(this.profGroup);
-  }
-
-  _buildFrontHand() {
-    // 앞자리 드래그 때 튀어나오는 얼빵한 로우폴리 손 (+ 고급 핀셋)
-    this.frontHandGroup = new THREE.Group();
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.22), flatMat(0xf4c7a3));
-    const finger1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.16), flatMat(0xf4c7a3));
-    finger1.position.set(-0.03, 0.03, -0.15);
-    const finger2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.16), flatMat(0xf4c7a3));
-    finger2.position.set(0.03, -0.02, -0.15);
-    this.frontHandGroup.add(palm, finger1, finger2);
-
-    this.tweezersMesh = new THREE.Group();
-    const armA = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.22), flatMat(0xe2e8f0, { metalness: 0.7 }));
-    armA.position.set(0, 0.025, -0.22);
-    armA.rotation.x = -0.08;
-    const armB = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.22), flatMat(0xe2e8f0, { metalness: 0.7 }));
-    armB.position.set(0, -0.01, -0.22);
-    armB.rotation.x = 0.08;
-    this.tweezersMesh.add(armA, armB);
-    this.tweezersMesh.visible = false;
-    this.frontHandGroup.add(this.tweezersMesh);
-
-    this.frontHandGroup.visible = false;
-    this.scene.add(this.frontHandGroup);
-  }
-
-  _buildGrabberArm() {
-    // 뒷자리 얼빵한 3D 긴 자바라(가위식) 집게팔
-    this.grabberGroup = new THREE.Group();
-    this.grabberLinks = [];
-    const linkMatA = flatMat(0xfacc15);
-    const linkMatB = flatMat(0xf97316);
-    for (let i = 0; i < 8; i++) {
-      const seg = new THREE.Group();
-      const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.72), linkMatA);
-      const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.72), linkMatB);
-      bar1.rotation.y = 0.35;
-      bar2.rotation.y = -0.35;
-      seg.add(bar1, bar2);
-      this.grabberGroup.add(seg);
-      this.grabberLinks.push(seg);
+    // 머리카락 등급별 재질
+    this.hairMats = {
+      normal: new THREE.MeshStandardMaterial({ color: 0x24252b, roughness: 0.38, metalness: 0.05 }),
+      gray: new THREE.MeshStandardMaterial({ color: 0xeef2f7, roughness: 0.32, emissive: 0x6b7f99, emissiveIntensity: 0.18 }),
+      gold: new THREE.MeshStandardMaterial({ color: 0xffc83d, roughness: 0.22, metalness: 0.45, emissive: 0xc77a00, emissiveIntensity: 0.75 }),
+      pin: new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.25, metalness: 0.8, emissive: 0x000000 }),
+    };
+    this.hairHl = {};
+    for (const [k, m] of Object.entries(this.hairMats)) {
+      const h = m.clone();
+      h.emissive = new THREE.Color(k === "gold" ? 0xffd25e : 0xffffff);
+      h.emissiveIntensity = k === "gold" ? 1.2 : 0.42;
+      this.hairHl[k] = h;
     }
-
-    this.grabberClaw = new THREE.Group();
-    const clawBase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), flatMat(0xef4444));
-    this.clawLeft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.22), flatMat(0xef4444));
-    this.clawLeft.position.set(-0.07, 0, -0.15);
-    this.clawRight = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.22), flatMat(0xef4444));
-    this.clawRight.position.set(0.07, 0, -0.15);
-    this.grabberClaw.add(clawBase, this.clawLeft, this.clawRight);
-    this.grabberGroup.add(this.grabberClaw);
-
-    this.grabberGroup.visible = false;
-    this.scene.add(this.grabberGroup);
-  }
-
-  _buildThrownStudent() {
-    // 다혈질 적발 시 창밖으로 빙글빙글 날아가는 각진 학생 인형
-    this.thrownStudent = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, 0.25), flatMat(0x3b82f6));
-    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21, 0), flatMat(0xf4c7a3));
-    head.position.y = 0.52;
-    const arms = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.14), flatMat(0x60a5fa));
-    arms.position.y = 0.22;
-    this.thrownStudent.add(body, head, arms);
-    this.thrownStudent.visible = false;
-    this.scene.add(this.thrownStudent);
-  }
-
-  _redrawBoard(profCfg) {
-    const ctx = this.boardCtx;
-    const W = this.boardCanvas.width;
-    const H = this.boardCanvas.height;
-    ctx.fillStyle = "#184632";
-    ctx.fillRect(0, 0, W, H);
-
-    // 칠판 분필 얼룩 질감
-    ctx.fillStyle = "rgba(255,255,255,0.04)";
-    for (let i = 0; i < 18; i++) {
-      ctx.fillRect((i * 73) % W, (i * 41) % H, 90, 22);
+    // 컬 변형 지오메트리 (공유)
+    this.curlGeos = [];
+    for (let i = 0; i < 5; i++) {
+      this.curlGeos.push(makeCurlGeometry({ length: 0.15 + i * 0.012, curl: 1.4 + i * 0.22, radius: 0.0115, twist: i, seed: i + 1 }));
     }
+    this.goldGeo = makeCurlGeometry({ length: 0.21, curl: 2.2, radius: 0.0155, twist: 1, seed: 9 });
+    // 실핀 지오메트리
+    const pinG = new THREE.BoxGeometry(0.012, 0.012, 0.1);
+    this.pinGeo = pinG;
 
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = 'bold 48px "NotoKR", "Apple SD Gothic Neo", sans-serif';
-    ctx.textAlign = "left";
-    ctx.fillText(profCfg.chalkLine, 48, 94);
-
-    ctx.fillStyle = "#fde68a";
-    ctx.font = 'bold 34px "NotoKR", "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(profCfg.chalkSub, 48, 162);
-
-    ctx.fillStyle = "rgba(255,255,255,0.72)";
-    ctx.font = '600 28px "NotoKR", sans-serif';
-    ctx.fillText("lim (성적) -> A+ ?   |   기말고사 D-DAY", 48, 236);
-    ctx.fillText("∫ (수면시간) dx = 0   |   재수강 주의", 48, 294);
-
-    this.boardTex.needsUpdate = true;
-  }
-
-  _rebuildHairStrands(profCfg) {
-    while (this.hairContainer.children.length > 0) {
-      const ch = this.hairContainer.children[0];
-      this.hairContainer.remove(ch);
-    }
+    // 머리숱 패치 (인스턴스 1회 드로우)
+    this.patchGeo = new THREE.SphereGeometry(1, 9, 6);
+    this.patchMat = new THREE.MeshStandardMaterial({ color: 0x24252b, roughness: 0.62, flatShading: true });
     this.strands = [];
-    this.hairHitMeshes = [];
 
-    // 50개 일반/새치 + 2개 황금(SSR) + 가발 고정핀
+    // 정수리 반짝
+    this.shineSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.glint, color: 0xfff6d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.shineSprite.scale.setScalar(0.22);
+    this.prof.shine.add(this.shineSprite);
+
+    this.profAnim = { yaw: 0, flinch: 0, squash: 1, headJerk: 0, writeT: 0 };
+  }
+
+  _rebuildHair(profCfg) {
+    const hp = this.prof.hairpiece;
+    while (hp.children.length) hp.remove(hp.children[0]);
+    if (this.patches) this.patches.dispose?.();
+    this.strands = [];
+    this.hoverStrand = null;
+
     const grades = [];
     for (let i = 0; i < profCfg.grayCount; i++) grades.push("gray");
-    for (let i = 0; i < profCfg.goldCount; i++) grades.push("gold");
-    while (grades.length < 52) grades.push("normal");
-
-    // 셔플
+    while (grades.length < 50) grades.push("normal");
     for (let i = grades.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(rng() * (i + 1));
       [grades[i], grades[j]] = [grades[j], grades[i]];
     }
-    for (let i = 0; i < profCfg.pinCount; i++) {
-      grades.push("pin");
-    }
+    const total = 50 + profCfg.goldCount + profCfg.pinCount;
 
-    const total = grades.length;
+    // 뒤통수·정수리 구면 캡에 피보나치 분포
+    const axis = new THREE.Vector3(0, 0.78, 0.63).normalize();
+    const qAxis = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+    const capCos = Math.cos(THREE.MathUtils.degToRad(74));
+    const dirs = [];
+    const golden = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < total; i++) {
-      const grade = grades[i];
-      const meta = HAIR_GRADES[grade];
-      const isPin = grade === "pin";
+      const z = 1 - (1 - capCos) * ((i + 0.5) / total);
+      const r = Math.sqrt(1 - z * z);
+      const phi = i * golden;
+      dirs.push(new THREE.Vector3(r * Math.cos(phi), r * Math.sin(phi), z).applyQuaternion(qAxis).normalize());
+    }
+    // 금색 = 가장 높은(정수리) 방향
+    const order = dirs.map((d, i) => i).sort((a, b) => dirs[b].y - dirs[a].y);
+    const gradeOf = new Array(total).fill(null);
+    for (let g = 0; g < profCfg.goldCount; g++) gradeOf[order[g * 2]] = "gold";
+    const rest = order.filter((i) => gradeOf[i] === null);
+    // 실핀은 중간 높이에 무작위
+    const pinPool = rest.slice(4, rest.length - 6);
+    for (let p = 0; p < profCfg.pinCount; p++) {
+      const k = Math.floor(rng() * pinPool.length);
+      gradeOf[pinPool.splice(k, 1)[0]] = "pin";
+    }
+    let gi = 0;
+    for (let i = 0; i < total; i++) if (gradeOf[i] === null) gradeOf[i] = grades[gi++] || "normal";
 
-      // 뒤통수(+Z 방향)와 정수리 위쪽에 고르게 배치해 앞/뒷자리 모두 잘 보이고 집기 편하게
-      const phi = 0.25 + (i / total) * 1.1; // 정수리->뒤통수
-      const theta = ((i * 2.39996) % (Math.PI * 1.18)) - Math.PI * 0.59; // 좌우 부채꼴(+Z 뒤통수 중심)
+    this.patches = new THREE.InstancedMesh(this.patchGeo, this.patchMat, total);
+    this.patches.castShadow = false;
+    this.patchMat.color.setHex(profCfg.hairTint);
+    this.hairMats.normal.color.setHex(profCfg.hairTint);
+    this.hairHl.normal.color.setHex(profCfg.hairTint);
+    this.prof.fringeMat.color.setHex(profCfg.hairTint);
+    hp.add(this.patches);
 
-      const nx = Math.sin(phi) * Math.sin(theta);
-      const ny = Math.cos(phi) * 0.92 + 0.08;
-      const nz = Math.sin(phi) * Math.cos(theta);
-      const normal = new THREE.Vector3(nx, Math.max(-0.08, ny), Math.max(0.22, nz)).normalize();
+    const R = 0.3;
+    for (let i = 0; i < total; i++) {
+      const n = dirs[i];
+      const grade = gradeOf[i];
+      const root = n.clone().multiplyScalar(R * 0.985);
+      root.y *= 1.04;
+      // 패치
+      _q1.setFromUnitVectors(_up, n);
+      _m1.compose(n.clone().multiplyScalar(R * 0.99), _q1, _v1.set(0.088, 0.04, 0.088));
+      this.patches.setMatrixAt(i, _m1);
 
-      const anchor = new THREE.Group();
-      anchor.position.copy(normal).multiplyScalar(0.305);
-      anchor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
-
-      const color = grade === "normal" ? profCfg.hairTint : meta.color;
-      const mat = flatMat(color, {
-        emissive: meta.emissive,
-        emissiveIntensity: grade === "gold" ? 0.85 : 0.2,
-      });
-
-      const visual = new THREE.Group();
-      if (isPin) {
-        const pinBar = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.025, 0.025), mat);
-        pinBar.position.y = 0.04;
-        const pinHead = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), mat);
-        pinHead.position.y = 0.07;
-        visual.add(pinBar, pinHead);
+      let mesh;
+      let tipLocal;
+      if (grade === "pin") {
+        mesh = new THREE.Group();
+        const a = new THREE.Mesh(this.pinGeo, this.hairMats.pin);
+        a.position.set(0.006, 0.012, 0);
+        a.rotation.y = 0.12;
+        const b = new THREE.Mesh(this.pinGeo, this.hairMats.pin);
+        b.position.set(-0.006, 0.016, 0.004);
+        b.rotation.y = -0.12;
+        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), this.hairMats.pin);
+        bead.position.set(0, 0.016, -0.05);
+        mesh.add(a, b, bead);
+        mesh.userData.parts = [a, b, bead];
+        tipLocal = new THREE.Vector3(0, 0.02, 0.05);
       } else {
-        // 굵고 얼빵한 스프링 가닥 (3단 꺾임)
-        const len = grade === "gold" ? 0.25 : 0.2 + (i % 3) * 0.022;
-        const rad = grade === "gold" ? 0.022 : 0.018;
-        const s1 = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.1, len * 0.42, 5), mat);
-        s1.position.y = len * 0.21;
-        s1.rotation.z = 0.22;
-        const s2 = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.95, rad, len * 0.42, 5), mat);
-        s2.position.set(-0.02, len * 0.56, 0.01);
-        s2.rotation.z = -0.26;
-        const s3 = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.95, len * 0.34, 5), mat);
-        s3.position.set(0.01, len * 0.88, 0);
-        visual.add(s1, s2, s3);
+        const geo = grade === "gold" ? this.goldGeo : this.curlGeos[i % this.curlGeos.length];
+        mesh = new THREE.Mesh(geo, this.hairMats[grade]);
+        tipLocal = geo.userData.tipLocal.clone();
       }
-
-      // 손가락·마우스 터치 친화적 투명 히트 실린더
-      const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.085, 0.085, 0.34, 6),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-      );
-      hitMesh.position.y = 0.14;
-
-      anchor.add(visual, hitMesh);
-      this.hairContainer.add(anchor);
-
-      const strandObj = {
+      mesh.position.copy(root);
+      _q1.setFromUnitVectors(_up, n);
+      _q2.setFromAxisAngle(_up, rng() * Math.PI * 2);
+      mesh.quaternion.copy(_q1).multiply(_q2);
+      hp.add(mesh);
+      this.strands.push({
         id: i,
         grade,
         pulled: false,
-        anchor,
-        visual,
-        hitMesh,
-        mat,
-        baseColor: color,
-      };
-      hitMesh.userData.strand = strandObj;
-      this.strands.push(strandObj);
-      this.hairHitMeshes.push(hitMesh);
+        mesh,
+        normal: n.clone(),
+        rootLocal: root.clone(),
+        tipLocal,
+        baseQuat: mesh.quaternion.clone(),
+        phase: rng() * 10,
+        wiggle: 0,
+        patch: i,
+        screen: { x: 0, y: 0, tx: 0, ty: 0, vis: false },
+      });
+    }
+    this.patches.instanceMatrix.needsUpdate = true;
+  }
+
+  _setStrandMat(s, highlighted) {
+    const mat = highlighted ? this.hairHl[s.grade] : this.hairMats[s.grade];
+    if (s.grade === "pin") {
+      for (const p of s.mesh.userData.parts) p.material = mat;
+    } else {
+      s.mesh.material = mat;
     }
   }
 
-  resetForMatch(profCfg) {
-    this.profCfg = profCfg;
-    this.profJacketMat.color.setHex(profCfg.jacketColor);
-    this.profTieMat.color.setHex(profCfg.tieColor);
-    this.profHairMat.color.setHex(profCfg.hairTint);
-
-    this.frontDesk.children.forEach((c) => {
-      if (c.name === "seatArrow") c.visible = true;
-    });
-    this.backDesk.children.forEach((c) => {
-      if (c.name === "seatArrow") c.visible = true;
-    });
-
-    this.profGroup.position.set(0, 0.16, -3.55);
-    this.profGroup.rotation.set(0, 0, 0);
-    this.profHeadGroup.rotation.set(0, 0, 0);
-    this.wigCapGroup.position.set(0, 0, 0);
-    this.wigCapGroup.rotation.set(0, 0, 0);
-    this.wigCapGroup.visible = true;
-    this.crownShine.visible = false;
-    this.warnMark.visible = false;
-
-    this.windowPivot.rotation.y = 0;
-    this.thrownStudent.visible = false;
-    this.frontHandGroup.visible = false;
-    this.grabberGroup.visible = false;
-    this.deskIpadGroup.visible = false;
-    if (this.scapegoatNPC) this.scapegoatNPC.bubble.visible = false;
-
-    this.pullState = { activeStrand: null, progress: 0 };
-    this.grabberState = {
-      active: false,
-      phase: "idle",
-      t: 0,
-      targetStrand: null,
-      targetPos: new THREE.Vector3(),
-      caughtStrandMesh: null,
-    };
-    this.cinematic = { mode: "none", t: 0 };
-    this.telescopeOn = false;
-    this.hiding = false;
-
-    this._redrawBoard(profCfg);
-    this._rebuildHairStrands(profCfg);
-    this.setClockProgress(0, false);
-    this.setCameraTitle();
+  setHoverStrand(s) {
+    if (this.hoverStrand === s) return;
+    if (this.hoverStrand && !this.hoverStrand.pulled) this._setStrandMat(this.hoverStrand, false);
+    this.hoverStrand = s;
+    if (s && !s.pulled) {
+      this._setStrandMat(s, true);
+      s.wiggle = 1;
+    }
   }
 
-  setCameraTitle() {
-    this.cinematic = { mode: "none", t: 0 };
-    this.doorPivot.rotation.y = 0.85;
-    this.camPos.set(2.2, 1.72, 6.25);
-    this.camLook.set(0.15, 1.55, -2.5);
-    this.targetCamPos.copy(this.camPos);
-    this.targetCamLook.copy(this.camLook);
+  strandRootWorld(s, out) {
+    return this.prof.hairpiece.localToWorld(out.copy(s.rootLocal));
+  }
+
+  strandTipWorld(s, out) {
+    s.mesh.updateWorldMatrix(true, false);
+    return s.mesh.localToWorld(out.copy(s.tipLocal));
+  }
+
+  // ------------------------------------------------------------------ 고무줄 당기기 (앞자리)
+  _buildPullRig() {
+    this.pullTube = new TaperedTube(24, 6);
+    this.pullMesh = new THREE.Mesh(this.pullTube.geometry, this.hairMats.normal);
+    this.pullMesh.frustumCulled = false;
+    this.pullMesh.visible = false;
+    this.scene.add(this.pullMesh);
+    this.pullPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this.pullCurve = new THREE.CatmullRomCurve3(this.pullPts, false, "centripetal");
+    this.pull = {
+      active: false,
+      releasing: false,
+      strand: null,
+      root: new THREE.Vector3(),
+      nWorld: new THREE.Vector3(),
+      tip: new THREE.Vector3(),
+      tipVel: new THREE.Vector3(),
+      target: new THREE.Vector3(),
+      rest: new THREE.Vector3(),
+      tension: 0,
+      releaseT: 0,
+      len: 0.27,
+    };
+    // 장난감 손: 엄지·검지로 집는 모양 (가닥을 가리지 않게 작게)
+    const hand = new THREE.Group();
+    const skin = toyMat(0xf2c4a0);
+    const fist = new THREE.Mesh(new THREE.IcosahedronGeometry(0.032, 1), skin);
+    fist.position.set(0.035, -0.045, 0.03);
+    fist.scale.set(1, 0.85, 1.1);
+    const index = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.045, 3, 6), skin);
+    index.position.set(0.016, -0.012, 0.012);
+    index.rotation.z = 0.9;
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.035, 3, 6), skin);
+    thumb.position.set(0.022, -0.03, -0.004);
+    thumb.rotation.z = 0.3;
+    thumb.rotation.x = 0.6;
+    hand.add(fist, index, thumb);
+    this.tweezers = new THREE.Group();
+    const tmat = new THREE.MeshStandardMaterial({ color: 0xe6ebf0, metalness: 0.85, roughness: 0.2 });
+    for (const s of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.004, 0.11), tmat);
+      arm.position.set(s * 0.006, 0, -0.07);
+      arm.rotation.y = -s * 0.06;
+      this.tweezers.add(arm);
+    }
+    hand.add(this.tweezers);
+    hand.visible = false;
+    shadowAll(hand, true, false);
+    this.scene.add(hand);
+    this.hand = hand;
+  }
+
+  beginPull(s) {
+    const p = this.pull;
+    p.active = true;
+    p.releasing = false;
+    p.strand = s;
+    p.tension = 0;
+    p.sx = null;
+    p.sy = null;
+    this.strandRootWorld(s, p.root);
+    this.strandTipWorld(s, p.rest);
+    p.tip.copy(p.rest);
+    p.target.copy(p.rest);
+    p.tipVel.set(0, 0, 0);
+    p.nWorld.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
+    this.pullMesh.material = this.hairHl[s.grade === "pin" ? "pin" : s.grade];
+    this.pullMesh.visible = s.grade !== "pin";
+    s.mesh.visible = s.grade === "pin";
+    this.hand.visible = true;
+    this.rig.leanTarget = 1;
+  }
+
+  // 화면 좌표 → 가닥 앞 평면 위의 목표점, 장력 반환
+  pullToScreen(clientX, clientY) {
+    const p = this.pull;
+    if (!p.active || p.releasing) return p.tension;
+    p.sx = clientX;
+    p.sy = clientY;
+    this._pullTargetFromScreen();
+    return p.tension;
+  }
+
+  _pullTargetFromScreen() {
+    const p = this.pull;
+    if (p.sx == null) return;
+    this._rayFromClient(p.sx, p.sy);
+    this.camera.getWorldDirection(_v1);
+    _plane.setFromNormalAndCoplanarPoint(_v1.negate(), p.root);
+    if (this.raycaster.ray.intersectPlane(_plane, _v2)) {
+      _v3.subVectors(_v2, p.root);
+      const maxL = p.len * 1.3;
+      if (_v3.length() > maxL) _v3.setLength(maxL);
+      p.target.copy(p.root).add(_v3);
+    }
+  }
+
+  releasePull() {
+    const p = this.pull;
+    if (!p.active) return;
+    p.releasing = true;
+    p.releaseT = 0;
+    p.target.copy(p.rest);
+    this.rig.leanTarget = 0;
+  }
+
+  // 장력 100% → 뿅! (뽑힌 가닥 반환)
+  popPull() {
+    const p = this.pull;
+    const s = p.strand;
+    p.active = false;
+    p.releasing = false;
+    this.pullMesh.visible = false;
+    this.hand.visible = false;
+    this.rig.leanTarget = 0;
+    p.strand = null;
+    p.tension = 0;
+    return s || null;
+  }
+
+  cancelPullImmediate() {
+    const p = this.pull;
+    if (p.strand && !p.strand.pulled) {
+      p.strand.mesh.visible = true;
+      this._setStrandMat(p.strand, false);
+    }
+    p.active = false;
+    p.releasing = false;
+    p.strand = null;
+    p.tension = 0;
+    this.pullMesh.visible = false;
+    this.hand.visible = false;
+    this.rig.leanTarget = 0;
+  }
+
+  _updatePull(dt) {
+    const p = this.pull;
+    if (!p.active) return;
+    const s = p.strand;
+    this.strandRootWorld(s, p.root);
+    p.nWorld.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
+    if (p.releasing) this.strandTipWorld(s, p.target);
+    else this._pullTargetFromScreen();
+    // 스프링 (탄성 지연 → 고무줄 느낌)
+    const k = p.releasing ? 520 : 760;
+    const c = p.releasing ? 14 : 36;
+    // 고정 서브스텝 (프레임이 떨어져도 스프링이 폭주하지 않게)
+    const steps = Math.min(12, Math.max(1, Math.ceil(dt * 120)));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      _v1.subVectors(p.target, p.tip).multiplyScalar(k);
+      _v1.addScaledVector(p.tipVel, -c);
+      p.tipVel.addScaledVector(_v1, h);
+      p.tip.addScaledVector(p.tipVel, h);
+    }
+
+    _v2.subVectors(p.tip, p.root);
+    const dist = _v2.length();
+    let t = clamp((dist - 0.07) / p.len, 0, 1.2);
+    // 머리 속으로 깊게 미는 방향만 덜 늘어난다
+    if (_v2.dot(p.nWorld) < -0.6 * dist) t *= 0.6;
+    p.tension = p.releasing ? 0 : Math.min(1, t);
+
+    if (p.releasing) {
+      p.releaseT += dt;
+      if (p.releaseT > 0.45 || (p.releaseT > 0.25 && p.tipVel.lengthSq() < 0.02)) {
+        this.cancelPullImmediate();
+        return;
+      }
+    }
+
+    if (s.grade !== "pin") {
+      // 곡선: 뿌리 → 법선 방향으로 솟음 → 남은 컬 → 끝
+      const curl = (1 - Math.min(1, t)) * 0.045;
+      const pts = this.pullPts;
+      pts[0].copy(p.root);
+      pts[1].copy(p.root).addScaledVector(p.nWorld, 0.04 + 0.03 * (1 - t));
+      pts[2].lerpVectors(pts[1], p.tip, 0.5).addScaledVector(p.nWorld, 0.02 * (1 - t));
+      this.camera.getWorldDirection(_v3);
+      _v1.crossVectors(_v2, _v3).normalize();
+      pts[3].lerpVectors(pts[1], p.tip, 0.82).addScaledVector(_v1, curl);
+      pts[4].copy(p.tip);
+      // 팽팽할 때 떨림
+      if (t > 0.75) {
+        const j = (t - 0.75) * 0.012;
+        pts[2].x += smoothNoise(this.clock * 60, 4) * j;
+        pts[3].y += smoothNoise(this.clock * 60, 5) * j;
+      }
+      this.pullCurve.updateArcLengths();
+      const base = s.grade === "gold" ? 0.0155 : 0.0115;
+      const r0 = base * (1 - 0.45 * Math.min(1, t));
+      this.pullTube.update(this.pullCurve, r0, r0 * 0.5);
+    } else {
+      // 실핀: 살짝 들리기만
+      s.mesh.position.copy(s.rootLocal).addScaledVector(s.normal, Math.min(1, t) * 0.03);
+    }
+    // 손 = 끝을 집은 위치 (카메라 쪽으로 살짝)
+    this.hand.position.copy(p.tip);
+    this.camera.getWorldDirection(_v3);
+    this.hand.position.addScaledVector(_v3, -0.02);
+    this.hand.quaternion.copy(this.camera.quaternion);
+    this.tweezers.visible = !!this._hasTweezers;
+  }
+
+  // ------------------------------------------------------------------ 아이패드
+  _buildIpad() {
+    this.ipad = makeIpad();
+    this.ipad.group.visible = false;
+    this.scene.add(this.ipad.group);
+    // 독서대 (아이패드 받침, 책상까지 내려감)
+    const standMat = toyMat(0xc9935c, { flatShading: false, roughness: 0.5 });
+    this.ipadStand = new THREE.Group();
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.03), standMat);
+    leg.position.set(0, -0.5, 0);
+    const leg2 = leg.clone();
+    leg2.position.x = 0.0;
+    leg2.rotation.x = -0.35;
+    leg2.position.z = 0.12;
+    const ledge = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.06), standMat);
+    ledge.position.set(0, -0.16, 0.03);
+    this.ipadStand.add(leg, leg2, ledge);
+    shadowAll(this.ipadStand, true, false);
+    this.ipad.group.add(this.ipadStand);
+    // 알림 배지 (빨간 원 + 숫자)
+    const bc = document.createElement("canvas");
+    bc.width = bc.height = 128;
+    this.badgeCanvas = bc;
+    this.badgeTex = new THREE.CanvasTexture(bc);
+    this.badgeTex.colorSpace = THREE.SRGBColorSpace;
+    this.badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.badgeTex, depthTest: false, toneMapped: false, transparent: true }));
+    this.badge.scale.setScalar(0.09);
+    this.badge.renderOrder = 12;
+    this.badge.visible = false;
+    this.ipad.tilt.add(this.badge);
+    this.badge.position.set(0.2, 0.15, 0.02);
+    this._badgeCount = -1;
+  }
+
+  _drawBadge(n) {
+    if (n === this._badgeCount) return;
+    this._badgeCount = n;
+    const ctx = this.badgeCanvas.getContext("2d");
+    ctx.clearRect(0, 0, 128, 128);
+    if (n <= 0) {
+      this.badge.visible = false;
+      return;
+    }
+    ctx.fillStyle = "#ff3b30";
+    ctx.beginPath();
+    ctx.arc(64, 64, 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 ${n > 9 ? 58 : 72}px "Teko", ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(n > 9 ? "9+" : String(n), 64, 70);
+    this.badgeTex.needsUpdate = true;
+  }
+
+  // 카메라 기준 우하단에 아이패드를 놓는다 (16:9·3:4·9:16 모두 잘리지 않게)
+  _placeIpad() {
+    if (!this.seat) return;
+    const cam = this._tmpCam || (this._tmpCam = new THREE.PerspectiveCamera());
+    cam.copy(this.camera);
+    cam.fov = this.rig.fovBase;
+    cam.position.copy(this.rig.basePos);
+    cam.lookAt(this.rig.baseLook);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    const aspect = this.camera.aspect;
+    const nx = aspect < 0.7 ? 0.38 : aspect < 1.1 ? 0.46 : 0.54;
+    const ny = aspect < 0.8 ? -0.60 : -0.54;
+    const d = 0.98;
+    _v1.set(nx, ny, 0.5).unproject(cam).sub(cam.position).normalize();
+    const pos = _v2.copy(cam.position).addScaledVector(_v1, d);
+    const g = this.ipad.group;
+    g.position.copy(pos);
+    // 수평으로는 카메라를 보고, 화면은 시선 각도만큼 세운다
+    const dx = cam.position.x - pos.x;
+    const dz = cam.position.z - pos.z;
+    g.rotation.set(0, Math.atan2(dx, dz), 0);
+    const elev = Math.atan2(cam.position.y - pos.y, Math.hypot(dx, dz));
+    this.ipad.tilt.rotation.x = -elev - 0.12;
+    this.ipad.tilt.position.y = 0;
+    // 화면 크기: 화면 높이의 약 32% (세로 화면은 폭 기준)
+    const vfovRad = THREE.MathUtils.degToRad(cam.fov);
+    const worldH = 2 * d * Math.tan(vfovRad / 2);
+    const wantW = aspect < 1 ? worldH * aspect * 0.36 : worldH * 0.34;
+    const s = clamp(wantW / 0.4, 0.3, 1.4);
+    g.scale.setScalar(s);
+    // 독서대 다리를 책상 높이까지
+    const legLen = Math.max(0.05, (pos.y - DESK_TOP_Y) / s - 0.16);
+    for (const c of this.ipadStand.children) {
+      if (c.geometry && c.geometry.parameters && c.geometry.parameters.height === 1) {
+        c.scale.y = legLen;
+        c.position.y = -legLen / 2 - 0.16;
+      }
+    }
+    g.updateMatrixWorld(true);
+  }
+
+  updateIpadTexture(summary, warnStage) {
+    const ctx = this.ipad.ctx;
+    const W = 512;
+    const H = 372;
+    ctx.fillStyle = "#f4f5f7";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = warnStage === "watch" || warnStage === "alert" ? "#c81e1e" : "#e5352b";
+    ctx.fillRect(0, 0, W, 70);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 34px ${FONT}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("에타", 26, 38);
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText("301호 암시장", 112, 40);
+    // 시세 + 스파크라인
+    ctx.fillStyle = "#111827";
+    ctx.font = `800 26px ${FONT}`;
+    ctx.fillText("일반 1가닥", 26, 112);
+    ctx.font = `700 64px "Teko", ${FONT}`;
+    ctx.fillStyle = summary.trendUp ? "#e5352b" : "#2563eb";
+    ctx.fillText(`₩${(summary.normalPrice / 1000).toFixed(1)}k`, 24, 170);
+    const hist = summary.history || [];
+    if (hist.length > 1) {
+      const min = Math.min(...hist);
+      const max = Math.max(...hist);
+      const span = Math.max(1, max - min);
+      ctx.strokeStyle = summary.trendUp ? "#e5352b" : "#2563eb";
+      ctx.lineWidth = 5;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      hist.forEach((v, i) => {
+        const x = 270 + (i / (hist.length - 1)) * 210;
+        const y = 175 - ((v - min) / span) * 70;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    // 최신 글
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(18, 214, W - 36, 136);
+    ctx.fillStyle = "#6b7280";
+    ctx.font = `700 20px ${FONT}`;
+    ctx.fillText("익명 · 방금", 36, 244);
+    ctx.fillStyle = "#111827";
+    ctx.font = `800 25px ${FONT}`;
+    const post = String(summary.topPost || "");
+    const lines = [];
+    let cur = "";
+    for (const ch of post) {
+      if (ctx.measureText(cur + ch).width > W - 80) {
+        lines.push(cur);
+        cur = ch;
+        if (lines.length === 2) break;
+      } else cur += ch;
+    }
+    if (lines.length < 2 && cur) lines.push(cur);
+    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, 36, 284 + i * 34));
+    this.ipad.tex.needsUpdate = true;
+    this._drawBadge(summary.unread || 0);
+  }
+
+  hitTestIpad(clientX, clientY) {
+    if (!this.ipad.group.visible) return false;
+    this._rayFromClient(clientX, clientY);
+    return this.raycaster.intersectObject(this.ipad.hit, false).length > 0;
+  }
+
+  // ------------------------------------------------------------------ 집게팔 (뒷자리)
+  _buildGrabber() {
+    this.grab = makeGrabber(11);
+    this.scene.add(this.grab.group);
+    this.grabState = {
+      active: false,
+      phase: "idle", // extend | grab | retract
+      t: 0,
+      strand: null,
+      target: new THREE.Vector3(),
+      origin: new THREE.Vector3(),
+      tip: new THREE.Vector3(),
+      jaw: 0.6,
+      onContact: null,
+      carried: null,
+      miss: false,
+    };
+    this._bar = new THREE.Object3D();
+  }
+
+  get grabberActive() {
+    return this.grabState.active;
+  }
+
+  launchGrabber(strand, aimPoint, onContact) {
+    const g = this.grabState;
+    if (g.active) return false;
+    g.active = true;
+    g.phase = "extend";
+    g.t = 0;
+    g.strand = strand;
+    g.miss = !strand;
+    g.onContact = onContact;
+    g.jaw = 0.65;
+    if (strand) this.strandRootWorld(strand, g.target);
+    else g.target.copy(aimPoint);
+    this._grabOrigin(g.origin);
+    g.tip.copy(g.origin);
+    this.grab.group.visible = true;
+    this.shake.add(0.12);
+    return true;
+  }
+
+  abortGrabber() {
+    const g = this.grabState;
+    if (!g.active) return;
+    g.active = false;
+    g.phase = "idle";
+    this.grab.group.visible = false;
+    if (g.carried) {
+      g.carried.visible = false;
+      g.carried = null;
+    }
+  }
+
+  _grabOrigin(out) {
+    // 카메라 기준 오른쪽 아래 (책상 위에서 쏜다)
+    const cam = this.camera;
+    cam.getWorldDirection(_v1);
+    _v2.crossVectors(_v1, _up).normalize();
+    out.copy(this.rig.basePos).addScaledVector(_v2, 0.32).addScaledVector(_up, -0.3).addScaledVector(_v1, 0.25);
+    return out;
+  }
+
+  _updateGrabber(dt) {
+    const g = this.grabState;
+    if (!g.active) return;
+    g.t += dt;
+    if (g.strand && !g.strand.pulled) this.strandRootWorld(g.strand, g.target);
+    let frac;
+    const EXT = 0.42;
+    const RET = 0.5;
+    if (g.phase === "extend") {
+      const k = Math.min(1, g.t / EXT);
+      frac = easeOutBack(k);
+      if (k >= 1) {
+        g.phase = "grab";
+        g.t = 0;
+        g.jaw = 0.04;
+        if (g.onContact) g.onContact(g.strand);
+      }
+    } else if (g.phase === "grab") {
+      frac = 1 + Math.sin(g.t * 40) * 0.01 * (1 - g.t / 0.12);
+      if (g.t >= 0.12) {
+        g.phase = "retract";
+        g.t = 0;
+      }
+    } else {
+      const k = Math.min(1, g.t / RET);
+      frac = 1 - easeInOutCubic(k);
+      if (k >= 1) {
+        g.active = false;
+        g.phase = "idle";
+        this.grab.group.visible = false;
+        if (g.carried) {
+          g.carried.visible = false;
+          g.carried = null;
+        }
+        return;
+      }
+    }
+    if (g.phase === "extend") g.jaw = 0.65 - Math.max(0, (g.t / EXT - 0.8) * 1.5);
+    this._grabOrigin(g.origin);
+    g.tip.lerpVectors(g.origin, g.target, Math.max(0.02, frac));
+    this._layoutGrabber(g.origin, g.tip, g.jaw, frac);
+    if (g.carried) {
+      g.carried.position.copy(this.grab.claw.position);
+      g.carried.rotation.z += dt * 6;
+    }
+  }
+
+  _layoutGrabber(O, T, jaw, frac) {
+    const G = this.grab;
+    const N = G.links;
+    const dir = _v1.subVectors(T, O);
+    const L = Math.max(0.05, dir.length());
+    dir.normalize();
+    const side = _v2.crossVectors(dir, _up);
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    side.normalize();
+    const B = 0.78;
+    const seg = L / N;
+    const cosT = Math.min(0.999, seg / B);
+    const w = B * Math.sqrt(1 - cosT * cosT);
+    const sagAmp = 0.12 * (1 - Math.min(1, frac)) + 0.03;
+    const obj = this._bar;
+    let pinIdx = 0;
+    for (let i = 0; i < N; i++) {
+      const c = _v3.copy(O).addScaledVector(dir, seg * (i + 0.5));
+      c.y -= sagAmp * Math.sin(Math.PI * ((i + 0.5) / N)) + Math.sin(this.clock * 9 + i) * 0.004;
+      for (const [mesh, sgn] of [
+        [G.barsA, 1],
+        [G.barsB, -1],
+      ]) {
+        obj.position.copy(c);
+        const end = _plane.normal.copy(dir).multiplyScalar(seg / 2).addScaledVector(side, (sgn * w) / 2);
+        obj.lookAt(_ndcV3(c, end));
+        obj.scale.set(1, 1, B);
+        obj.updateMatrix();
+        mesh.setMatrixAt(i, obj.matrix);
+      }
+      // 가운데 핀 + 양끝 핀
+      for (const off of [0, -1, 1]) {
+        obj.position.copy(c);
+        if (off !== 0) obj.position.addScaledVector(dir, seg / 2).addScaledVector(side, (off * w) / 2);
+        obj.rotation.set(0, 0, 0);
+        obj.scale.set(1, 1, 1);
+        obj.updateMatrix();
+        if (pinIdx < G.pins.count) G.pins.setMatrixAt(pinIdx++, obj.matrix);
+      }
+    }
+    G.barsA.instanceMatrix.needsUpdate = true;
+    G.barsB.instanceMatrix.needsUpdate = true;
+    G.pins.instanceMatrix.needsUpdate = true;
+    // 집게발
+    G.claw.position.copy(T);
+    G.claw.lookAt(_v3.copy(T).add(dir));
+    G.claw.rotateY(Math.PI);
+    for (const j of G.jaws) j.pivot.rotation.y = j.side * Math.max(0.02, jaw);
+    G.handle.position.copy(O);
+    G.handle.lookAt(T);
+  }
+
+  // ------------------------------------------------------------------ 연출 소품
+  _buildCinematicProps() {
+    this.thrown = makeStudent({ shirt: 0x3b82c4, hair: 0x2a2420, style: 0, standing: true });
+    this.thrown.group.visible = false;
+    this.scene.add(this.thrown.group);
+    this.scapeBubble = makeSpeechSprite("저 아닌데요?!", { bg: "#ffffff", fg: "#e11d48" });
+    this.scapeBubble.visible = false;
+    this.scene.add(this.scapeBubble);
+    this.profBubble = makeSpeechSprite("…보았군.", { bg: "#1f2937", fg: "#ffffff" });
+    this.profBubble.visible = false;
+    this.scene.add(this.profBubble);
+    // 날아오는 가닥 풀
+    this.flyPool = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(this.curlGeos ? this.curlGeos[0] : new THREE.BoxGeometry(0.01, 0.1, 0.01), this.hairMats.normal);
+      m.visible = false;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      this.flyPool.push({ mesh: m, alive: false, t: 0, start: new THREE.Vector3(), ctrl: new THREE.Vector3(), end: new THREE.Vector3(), spin: new THREE.Vector3() });
+    }
+  }
+
+  _mergeStaticScene() {
+    // 움직이는 것들 표시
+    for (const o of [this.doorPivot, this.clockGroup, this.windowSash, this.scopeProp, this.prof.root, this.ipad.group, this.grab.group, this.hand, this.thrown.group]) {
+      if (o) o.userData.dynamic = true;
+    }
+    for (const st of this.students) st.group.userData.dynamic = true;
+    for (const k of ["front", "back"]) {
+      const f = this.seatFx[k];
+      for (const o of [f.glow, f.ring, f.disc]) o.userData.dynamic = true;
+    }
+    const roots = this.scene.children.filter((o) => !o.isLight && !o.isSprite && !o.isPoints && o !== this.dust);
+    this.mergedCount = mergeStatic(roots, this.scene);
+  }
+
+  // ------------------------------------------------------------------ 매치 리셋
+  resetForMatch(profCfg) {
+    this.profCfg = profCfg;
+    const P = this.prof;
+    P.jacketMat.color.setHex(profCfg.jacketColor);
+    P.tieMat.color.setHex(profCfg.tieColor);
+    P.root.position.copy(PROF_POS);
+    P.root.rotation.set(0, 0, 0);
+    P.headPivot.rotation.set(0, 0, 0);
+    P.head.scale.set(1, 1, 1);
+    P.hairpiece.position.set(0, 0, 0);
+    P.hairpiece.rotation.set(0, 0, 0);
+    P.hairpiece.visible = true;
+    P.warnMark.visible = false;
+    P.skinMat.roughness = 0.55;
+    for (const t of P.face.tears) t.visible = false;
+    this.shineSprite.material.opacity = 0;
+    this.profAnim = { yaw: 0, flinch: 0, squash: 1, headJerk: 0, writeT: 0, mood: 1 };
+    this.cancelPullImmediate();
+    this.abortGrabber();
+    this.particles.clear();
+    this.popups.clear();
+    for (const f of this.flyPool) {
+      f.alive = false;
+      f.mesh.visible = false;
+    }
+    this.tweens.clear();
+    this.cine = { mode: "none", t: 0 };
+    this.thrown.group.visible = false;
+    this.scapeBubble.visible = false;
+    this.profBubble.visible = false;
+    if (this.windowSash) this.windowSash.rotation.y = 0;
+    this.doorPivot.rotation.y = 0;
     this.telescopeOn = false;
-    this._updateFovTarget();
+    this.hiding = false;
+    this.locked = null;
+    this.seat = null;
+    this.ipad.group.visible = false;
+    this.rig.hide = 0;
+    this.rig.scope = 0;
+    this.rig.lean = this.rig.leanTarget = 0;
+    this.aim.target.set(0, 0);
+    this.aim.cur.set(0, 0);
+    this.aim.vel.set(0, 0);
+    this.scopeProp.visible = true;
+    this._rebuildHair(profCfg);
+    this._setBoard(profCfg, 0);
+    for (const k of ["front", "back"]) {
+      const f = this.seatFx[k];
+      f.on = 0;
+    }
+    this.setMode("title");
+  }
+
+  _setBoard(profCfg, set) {
+    const sets = [
+      [
+        { text: profCfg.chalkLine, x: 44, y: 86, size: 50 },
+        { text: profCfg.chalkSub, x: 44, y: 150, size: 36, color: "#ffe58a" },
+        { text: "lim (성적) → A+ ?", x: 44, y: 222, size: 34 },
+        { text: "기말 D-DAY", x: 700, y: 222, size: 42, color: "#ffb0b0", underline: true, rot: -0.04 },
+      ],
+      [
+        { text: "∫ (밤샘) dt = 재수강", x: 44, y: 90, size: 46 },
+        { text: "출석 ≠ 학점", x: 44, y: 160, size: 40, color: "#a5e3ff" },
+        { text: "※ 범위: 1장 ~ 끝", x: 560, y: 160, size: 36, color: "#ffe58a" },
+        { text: "E = F ?", x: 60, y: 238, size: 48, underline: true },
+      ],
+    ];
+    this.board.setLines(sets[set % sets.length]);
+    this.boardSet = set;
+    this.boardReveal = 0;
+    this.board.draw(0);
+  }
+
+  // ------------------------------------------------------------------ 카메라 모드
+  setMode(mode) {
+    const r = this.rig;
+    r.mode = mode;
+    this.cine = this.cine || { mode: "none", t: 0 };
+    if (mode === "title") {
+      this.doorPivot.rotation.y = 0;
+      this._titlePose(0);
+      r.snap = true;
+    } else if (mode === "seat") {
+      if (this.cine.mode === "intro") this.cine = { mode: "none", t: 0 };
+      const a = this.camera.aspect;
+      if (a < 0.8) {
+        r.basePos.set(2.6, 3.05, 5.15);
+        r.baseLook.set(1.0, 0.35, -1.2);
+      } else if (a < 1.2) {
+        r.basePos.set(2.4, 2.85, 5.1);
+        r.baseLook.set(0.9, 0.45, -1.4);
+      } else {
+        r.basePos.set(2.2, 2.6, 5.05);
+        r.baseLook.set(0.6, 0.65, -1.8);
+      }
+      for (const k of ["front", "back"]) this.seatFx[k].on = 1;
+    } else if (mode === "front" || mode === "back") {
+      for (const k of ["front", "back"]) this.seatFx[k].on = 0;
+    }
+  }
+
+  _titlePose(t) {
+    const r = this.rig;
+    const a = this.camera.aspect;
+    const sway = Math.sin(t * 0.12);
+    if (a < 0.8) {
+      r.basePos.set(3.4 + sway * 0.25, 1.95, 1.6 + Math.cos(t * 0.1) * 0.2);
+      r.baseLook.set(-0.3, 1.75, -4.6);
+    } else {
+      r.basePos.set(3.6 + sway * 0.35, 2.15, 2.6 + Math.cos(t * 0.1) * 0.25);
+      r.baseLook.set(-0.9, 1.55, -4.2);
+    }
   }
 
   startDoorIntro() {
-    this.cinematic = { mode: "intro_door", t: 0 };
-    this.doorPivot.rotation.y = 0.85;
-  }
-
-  setSeatSelectCamera() {
-    this.cinematic = { mode: "none", t: 0 };
-    this.doorPivot.rotation.y = 1.48;
-    this.targetCamPos.set(0.45, 2.55, 5.15);
-    this.targetCamLook.set(0.45, 1.15, -1.6);
-    this.camPos.copy(this.targetCamPos);
-    this.camLook.copy(this.targetCamLook);
-    this.telescopeOn = false;
-    this._updateFovTarget();
+    this.cine = { mode: "intro", t: 0 };
+    this.rig.mode = "cine";
+    this.rig.snap = true;
+    this.rig.basePos.set(2.1, 1.62, 8.6);
+    this.rig.baseLook.set(2.1, 1.45, 5.0);
+    this.doorPivot.rotation.y = 0;
   }
 
   sitAt(seat) {
     this.seat = seat;
-    this.frontDesk.children.forEach((c) => {
-      if (c.name === "seatArrow") c.visible = false;
-    });
-    this.backDesk.children.forEach((c) => {
-      if (c.name === "seatArrow") c.visible = false;
-    });
-
-    this.deskIpadGroup.visible = true;
+    if (this.cine.mode === "intro") this.cine = { mode: "none", t: 0 };
+    this.setMode(seat);
+    const r = this.rig;
+    const a = this.camera.aspect;
     if (seat === "front") {
-      this.targetCamPos.set(0.0, 1.44, -1.48);
-      this.targetCamLook.set(0.0, 1.78, -4.4);
-      // 앞자리 책상 우측 앞 코너에 아이패드 세팅
-      this.deskIpadGroup.position.set(0.32, 1.0, -2.58);
-      this.deskIpadGroup.lookAt(0.0, 1.44, -1.48);
+      const z = a < 0.8 ? -2.72 : a < 1.2 ? -2.62 : -2.5;
+      r.basePos.set(0.0, 1.55, z);
+      r.baseLook.set(0.0, 2.06, -4.6);
     } else {
-      this.targetCamPos.set(1.48, 1.46, 2.48);
-      this.targetCamLook.set(0.0, 1.78, -3.55);
-      // 뒷자리 책상 우측 앞 코너에 아이패드 세팅 (카메라 시선 기준)
-      this.deskIpadGroup.position.set(1.38, 1.0, 1.28);
-      this.deskIpadGroup.lookAt(1.48, 1.46, 2.48);
+      r.basePos.set(BACK_DESK.x, 1.47, BACK_DESK.z + 0.45);
+      r.baseLook.set(0.0, 1.95, -4.6);
+      this.scopeProp.visible = false;
     }
-    this._updateFovTarget();
+    this.ipad.group.visible = true;
+    this._placeIpad();
   }
 
   setTelescope(on) {
-    this.telescopeOn = on && this.seat === "back";
-    this._updateFovTarget();
-  }
-
-  setHiding(hiding) {
-    this.hiding = hiding;
-    if (hiding) {
-      this.cancelFrontPull();
-      if (this.seat === "back") {
-        this.telescopeOn = false;
-        this._updateFovTarget();
-      }
+    this.telescopeOn = !!on && this.seat === "back";
+    if (this.telescopeOn) {
+      this.aim.target.set(0, 0.05);
     }
   }
 
-  _updateFovTarget() {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    const aspect = w / Math.max(1, h);
-
-    if (aspect >= 1.35) this.baseFov = 62;
-    else if (aspect >= 0.85) this.baseFov = 68;
-    else if (aspect >= 0.68) this.baseFov = 72;
-    else this.baseFov = 76;
-  }
-
-  resize(w, h) {
-    const width = Math.max(1, w);
-    const height = Math.max(1, h);
-    this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this._updateFovTarget();
-    this.camera.fov = this.telescopeOn ? 20 : this.baseFov;
-    this.camera.updateProjectionMatrix();
-  }
-
-  setClockProgress(elapsed, isSpurt) {
-    // 09:00 -> 10:15 (1초 = 1분)
-    const totalMinutes = elapsed;
-    const minAngle = -(totalMinutes / 60) * Math.PI * 2;
-    const hourAngle = -((9 + totalMinutes / 60) / 12) * Math.PI * 2;
-    this.minPivot.rotation.z = minAngle;
-    this.hourPivot.rotation.z = hourAngle;
-
-    if (isSpurt) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.clock * 10);
-      this.clockRimMat.color.setRGB(0.85 + 0.15 * pulse, 0.12, 0.12);
-    } else {
-      this.clockRimMat.color.setHex(0x334155);
+  setHiding(h) {
+    this.hiding = !!h;
+    if (this.hiding) {
+      this.telescopeOn = false;
+      this.abortGrabber();
     }
   }
 
-  updateIpadTexture(summary, warnStage) {
-    const ctx = this.ipadCtx;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, 256, 192);
-
-    ctx.fillStyle = warnStage === "watch" ? "#dc2626" : "#f91f15";
-    ctx.fillRect(0, 0, 256, 40);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = 'bold 20px "NotoKR", sans-serif';
-    ctx.textAlign = "left";
-    ctx.fillText("에브리타임", 14, 27);
-
-    if (summary.unread > 0) {
-      ctx.fillStyle = "#fde047";
-      ctx.beginPath();
-      ctx.arc(232, 20, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#991b1b";
-      ctx.font = "bold 14px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(String(summary.unread), 232, 25);
-    }
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#0f172a";
-    ctx.font = 'bold 18px "NotoKR", sans-serif';
-    ctx.fillText(`📈 일반 ₩${(summary.normalPrice / 1000).toFixed(1)}k`, 14, 72);
-
-    ctx.fillStyle = "#334155";
-    ctx.font = '14px "NotoKR", sans-serif';
-    const post = String(summary.topPost || "").slice(0, 18);
-    ctx.fillText(post, 14, 104);
-
-    ctx.fillStyle = "#fef2f2";
-    ctx.fillRect(14, 126, 228, 48);
-    ctx.fillStyle = "#dc2626";
-    ctx.font = 'bold 16px "NotoKR", sans-serif';
-    ctx.fillText("👆 탭해서 암시장·상점 열기", 26, 156);
-
-    this.ipadTex.needsUpdate = true;
+  // 조준 (망원경): 상대 이동량(px) 또는 절대 좌표(-1..1)
+  aimBy(dxPx, dyPx) {
+    const s = 1 / Math.max(240, Math.min(window.innerWidth, window.innerHeight) * 0.5);
+    this.aim.target.x = clamp(this.aim.target.x + dxPx * s, -1, 1);
+    this.aim.target.y = clamp(this.aim.target.y - dyPx * s, -1, 1);
   }
 
-  // Raycast helpers
-  _ndcFromClient(clientX, clientY) {
-    const rect = this.canvas.getBoundingClientRect();
-    return new THREE.Vector2(
-      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+  aimAbsolute(nx, ny) {
+    this.aim.target.set(clamp(nx, -1, 1), clamp(ny, -1, 1));
+  }
+
+  getAimWorld(out) {
+    return out.copy(this.aim.world);
+  }
+
+  // ------------------------------------------------------------------ 연출 (손맛)
+  addTrauma(a) {
+    this.shake.add(a);
+  }
+
+  punchFov(deg) {
+    this.rig.fovPunch = Math.min(10, this.rig.fovPunch + deg);
+  }
+
+  squashProf(amount = 0.86) {
+    const head = this.prof.head;
+    const counter = 1 / Math.sqrt(amount);
+    this.tweens.tween(
+      0.26,
+      (t) => {
+        const y = amount + (1 - amount) * t;
+        const xz = counter + (1 - counter) * t;
+        head.scale.set(xz, y, xz);
+      },
+      easeOutBack
     );
+    this.profAnim.headJerk = 1;
+  }
+
+  completeStrand(s, fromWorld = null, fly = true) {
+    if (!s || s.pulled) return;
+    s.pulled = true;
+    s.mesh.visible = false;
+    if (this.hoverStrand === s) this.hoverStrand = null;
+    // 패치 수축 → 대머리 노출
+    const idx = s.patch;
+    this.patches.getMatrixAt(idx, _m1);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    _m1.decompose(pos, quat, scl);
+    const sx = scl.x;
+    const sy = scl.y;
+    this.tweens.tween(0.22, (t) => {
+      const k = 1 - t;
+      _m1.compose(pos, quat, _v1.set(sx * k + 1e-4, sy * k + 1e-4, sx * k + 1e-4));
+      this.patches.setMatrixAt(idx, _m1);
+      this.patches.instanceMatrix.needsUpdate = true;
+    });
+    const root = this.strandRootWorld(s, new THREE.Vector3());
+    const col = s.grade === "gold" ? 0xffd34d : s.grade === "gray" ? 0xdff1ff : 0xffffff;
+    this.particles.burst(root, { kind: "star", count: s.grade === "gold" ? 14 : 7, color: col, speed: 1.5, up: 1.4, gravity: 4, life: 0.65, size: s.grade === "gold" ? 0.07 : 0.05 });
+    this.particles.burst(root, { kind: "dust", count: 5, color: 0xfff7e8, speed: 0.6, up: 0.4, gravity: -0.3, life: 0.9, size: 0.09, grow: 1.5 });
+    if (s.grade === "gold") this.particles.burst(root, { kind: "glint", count: 6, color: 0xffe08a, speed: 1.1, up: 1, gravity: 0, life: 0.8, size: 0.14 });
+    // 가닥이 내 쪽으로 날아옴
+    if (s.grade !== "pin" && fly) this._flyStrand(s, fromWorld || root);
+  }
+
+  _flyStrand(s, from) {
+    const f = this.flyPool.find((x) => !x.alive) || this.flyPool[0];
+    f.alive = true;
+    f.t = 0;
+    f.mesh.geometry = s.mesh.geometry;
+    f.mesh.material = this.hairMats[s.grade];
+    f.mesh.visible = true;
+    f.mesh.scale.setScalar(1.6);
+    f.start.copy(from);
+    this.camera.getWorldDirection(_v1);
+    _v2.crossVectors(_v1, _up).normalize();
+    f.end.copy(this.camera.position).addScaledVector(_v1, 0.45).addScaledVector(_up, -0.22).addScaledVector(_v2, -0.18);
+    f.ctrl.lerpVectors(f.start, f.end, 0.5).addScaledVector(_up, 0.45);
+    f.spin.set(rngRange(8, 14), rngRange(-6, 6), rngRange(6, 12));
+  }
+
+  _updateFlyers(dt) {
+    for (const f of this.flyPool) {
+      if (!f.alive) continue;
+      f.t += dt * 2.4;
+      if (f.t >= 1) {
+        f.alive = false;
+        f.mesh.visible = false;
+        continue;
+      }
+      const t = easeOutCubic(f.t);
+      const a = (1 - t) * (1 - t);
+      const b = 2 * (1 - t) * t;
+      const c = t * t;
+      f.mesh.position.set(
+        f.start.x * a + f.ctrl.x * b + f.end.x * c,
+        f.start.y * a + f.ctrl.y * b + f.end.y * c,
+        f.start.z * a + f.ctrl.z * b + f.end.z * c
+      );
+      f.mesh.rotation.x += f.spin.x * dt;
+      f.mesh.rotation.y += f.spin.y * dt;
+      f.mesh.rotation.z += f.spin.z * dt;
+      f.mesh.scale.setScalar(1.6 * (1 - f.t * 0.6));
+    }
+  }
+
+  // 집게가 집은 가닥을 집게발에 매단다
+  carryStrand(s) {
+    const f = this.flyPool.find((x) => !x.alive) || this.flyPool[0];
+    f.alive = false;
+    f.mesh.geometry = s.mesh.geometry;
+    f.mesh.material = this.hairMats[s.grade];
+    f.mesh.visible = true;
+    f.mesh.scale.setScalar(2.2);
+    this.grabState.carried = f.mesh;
+  }
+
+  emitSweat(count = 2, tears = false) {
+    const p = this.prof.head.getWorldPosition(_v1);
+    _v1.y += 0.1;
+    this.particles.burst(_v1, { kind: "drop", count, color: tears ? 0x6fbaff : 0xbfe4ff, speed: 0.9, up: 1.1, gravity: 6, life: 0.6, size: 0.06 });
+  }
+
+  emitChalk() {
+    const h = this.prof.armR.hand.getWorldPosition(_v1);
+    this.particles.burst(h, { kind: "dust", count: 2, color: 0xffffff, speed: 0.25, up: 0.1, gravity: -0.15, life: 0.9, size: 0.05, grow: 1.2 });
+  }
+
+  playCaught(type) {
+    this.cancelPullImmediate();
+    this.abortGrabber();
+    this.telescopeOn = false;
+    this.rig.mode = "cine";
+    this.cine = { mode: type, t: 0 };
+    if (type === "window_throw") {
+      this.thrown.group.visible = true;
+      this.thrown.group.position.copy(this.rig.basePos).setY(0.2);
+      this.rig.basePos.set(1.8, 2.4, 1.6);
+      this.rig.baseLook.set(-3.5, 2.0, -1.0);
+    } else if (type === "cry_cancel") {
+      this.rig.basePos.set(1.2, 2.0, -0.4);
+      this.rig.baseLook.set(0.4, 1.6, -3.6);
+    } else if (type === "wig_suspend") {
+      this.rig.basePos.set(0.0, 1.95, -2.7);
+      this.rig.baseLook.set(0.0, 2.05, -4.6);
+      this.setWigDetached(true);
+      this.profBubble.visible = true;
+    } else if (type === "scapegoat") {
+      this.rig.mode = this.seat || "front";
+      this.cine = { mode: "scapegoat", t: 0 };
+      this.scapeBubble.visible = true;
+    }
+  }
+
+  setWigDetached(on) {
+    const hp = this.prof.hairpiece;
+    if (on) {
+      this.tweens.tween(0.28, (t) => {
+        hp.position.set(0.18 * t, 0.42 * t, 0.36 * t);
+        hp.rotation.set(-0.6 * t, 0.4 * t, 0.5 * t);
+      }, easeOutBack);
+      this.particles.burst(this.prof.head.getWorldPosition(_v1).setY(_v1.y + 0.3), { kind: "glint", count: 8, color: 0xfff3b0, speed: 1.2, up: 0.8, gravity: 0, life: 0.7, size: 0.16 });
+      this.shineSprite.material.opacity = 1;
+    } else {
+      const sx = hp.position.x;
+      const sy = hp.position.y;
+      const sz = hp.position.z;
+      const rx = hp.rotation.x;
+      const ry = hp.rotation.y;
+      const rz = hp.rotation.z;
+      this.tweens.tween(0.18, (t) => {
+        hp.position.set(sx * (1 - t), sy * (1 - t), sz * (1 - t));
+        hp.rotation.set(rx * (1 - t), ry * (1 - t), rz * (1 - t));
+      }, easeOutCubic);
+      this.squashProf(0.82);
+    }
+  }
+
+  // ------------------------------------------------------------------ 피킹
+  _rayFromClient(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    _ndc.set(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1);
+    this.raycaster.setFromCamera(_ndc, this.camera);
   }
 
   pickSeat(clientX, clientY) {
-    const ndc = this._ndcFromClient(clientX, clientY);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.seatTargets, false);
-    if (hits.length > 0) return hits[0].object.userData.seat;
-    return null;
+    this._rayFromClient(clientX, clientY);
+    const hits = this.raycaster.intersectObjects(this.seatHits, false);
+    return hits.length ? hits[0].object.userData.seat : null;
   }
 
-  hitTestIpad(clientX, clientY) {
-    if (!this.deskIpadGroup.visible) return false;
-    const ndc = this._ndcFromClient(clientX, clientY);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObject(this.ipadHitMesh, false);
-    return hits.length > 0;
-  }
-
-  pickHairStrand(clientX, clientY, maxScreenDistPx = 78) {
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = this._ndcFromClient(clientX, clientY);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const activeHits = this.hairHitMeshes.filter((m) => !m.userData.strand.pulled);
-    const hits = this.raycaster.intersectObjects(activeHits, false);
-    if (hits.length > 0) return hits[0].object.userData.strand;
-
-    // 터치 보정: 정확히 빗나가도 화면상 가장 가까운 가닥을 넉넉하게 잡아줌
-    let best = null;
-    let bestD = maxScreenDistPx * maxScreenDistPx;
-    const tmp = new THREE.Vector3();
+  // 화면 투영 캐시 갱신 (매 프레임 1회)
+  _projectStrands() {
+    const w = this.viewW;
+    const h = this.viewH;
+    this.camera.getWorldPosition(_v3);
     for (const s of this.strands) {
-      if (s.pulled) continue;
-      s.anchor.getWorldPosition(tmp);
-      tmp.project(this.camera);
-      if (tmp.z > 1) continue;
-      const sx = rect.left + (tmp.x * 0.5 + 0.5) * rect.width;
-      const sy = rect.top + (-tmp.y * 0.5 + 0.5) * rect.height;
-      const d2 = (sx - clientX) ** 2 + (sy - clientY) ** 2;
-      if (d2 < bestD) {
-        bestD = d2;
+      const sc = s.screen;
+      if (s.pulled) {
+        sc.vis = false;
+        continue;
+      }
+      this.strandRootWorld(s, _v1);
+      // 머리 뒤쪽(카메라 반대편) 가닥은 숨김
+      _v2.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
+      const facing = _v2.dot(_q2v(_v3, _v1)) > -0.05;
+      _v1.project(this.camera);
+      sc.x = (_v1.x * 0.5 + 0.5) * w;
+      sc.y = (-_v1.y * 0.5 + 0.5) * h;
+      this.strandTipWorld(s, _v1);
+      _v1.project(this.camera);
+      sc.tx = (_v1.x * 0.5 + 0.5) * w;
+      sc.ty = (-_v1.y * 0.5 + 0.5) * h;
+      sc.vis = facing && _v1.z < 1;
+    }
+  }
+
+  pickStrandScreen(x, y, radiusPx) {
+    let best = null;
+    let bestD = radiusPx * radiusPx;
+    for (const s of this.strands) {
+      const sc = s.screen;
+      if (!sc.vis) continue;
+      const mx = (sc.x + sc.tx) / 2;
+      const my = (sc.y + sc.ty) / 2;
+      const d = Math.min((sc.tx - x) ** 2 + (sc.ty - y) ** 2, (mx - x) ** 2 + (my - y) ** 2, ((sc.x - x) ** 2 + (sc.y - y) ** 2) * 1.6);
+      if (d < bestD) {
+        bestD = d;
         best = s;
       }
     }
     return best;
   }
 
-  pickHairAtCrosshair(clientX = null, clientY = null) {
-    if (clientX != null && clientY != null) {
-      const direct = this.pickHairStrand(clientX, clientY, 46);
-      if (direct) return direct;
-    }
-    const rect = this.canvas.getBoundingClientRect();
-    return this.pickHairStrand(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, 62);
+  // ------------------------------------------------------------------ 리사이즈
+  _fovFor(aspect) {
+    const hfov = THREE.MathUtils.degToRad(74);
+    const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect));
+    return clamp(v, 48, 76);
   }
 
-  startFrontPull(strand) {
-    this.pullState.activeStrand = strand;
-    this.pullState.progress = 0;
-    this.frontHandGroup.visible = true;
+  resize(w, h) {
+    this.viewW = Math.max(1, w);
+    this.viewH = Math.max(1, h);
+    this.renderer.setSize(this.viewW, this.viewH, false);
+    this.camera.aspect = this.viewW / this.viewH;
+    this.rig.fovBase = this._fovFor(this.camera.aspect);
+    this.camera.updateProjectionMatrix();
+    if (this.rig.mode === "seat") this.setMode("seat");
+    if (this.seat && (this.rig.mode === "front" || this.rig.mode === "back")) this.sitAt(this.seat);
   }
 
-  updateFrontPull(progress, hasTweezers) {
-    const s = this.pullState.activeStrand;
-    if (!s || s.pulled) return;
-    this.pullState.progress = Math.max(0, Math.min(1.25, progress));
-    s.visual.scale.set(1, 1 + this.pullState.progress * 1.45, 1);
-
-    const wp = new THREE.Vector3();
-    s.anchor.getWorldPosition(wp);
-    this.frontHandGroup.visible = true;
-    this.frontHandGroup.position.copy(wp).add(new THREE.Vector3(0.06, 0.14 + this.pullState.progress * 0.16, 0.2));
-    this.frontHandGroup.lookAt(wp);
-    this.tweezersMesh.visible = !!hasTweezers;
+  // ------------------------------------------------------------------ HUD 앵커
+  projectToScreen(world) {
+    _v1.copy(world).project(this.camera);
+    return { x: (_v1.x * 0.5 + 0.5) * this.viewW, y: (-_v1.y * 0.5 + 0.5) * this.viewH, visible: _v1.z < 1 && _v1.z > -1 };
   }
 
-  cancelFrontPull() {
-    if (this.pullState.activeStrand && !this.pullState.activeStrand.pulled) {
-      this.pullState.activeStrand.visual.scale.set(1, 1, 1);
-    }
-    this.pullState.activeStrand = null;
-    this.pullState.progress = 0;
-    this.frontHandGroup.visible = false;
+  getAnchors() {
+    const out = {};
+    out.frontSeat = this.projectToScreen(_v2.set(FRONT_DESK.x, 1.05, FRONT_DESK.z));
+    out.backSeat = this.projectToScreen(_v2.set(BACK_DESK.x, 1.05, BACK_DESK.z));
+    out.ipad = this.ipad.group.visible ? this.projectToScreen(this.ipad.tilt.getWorldPosition(_v2)) : { x: 0, y: 0, visible: false };
+    out.head = this.projectToScreen(this.prof.head.getWorldPosition(_v2));
+    if (this.pull.active && this.pull.strand) out.pullRoot = this.projectToScreen(this.pull.root);
+    if (this.locked) out.lock = { x: this.locked.screen.x, y: this.locked.screen.y, tx: this.locked.screen.tx, ty: this.locked.screen.ty, grade: this.locked.grade };
+    return out;
   }
 
-  completeStrandPull(strand) {
-    if (!strand || strand.pulled) return;
-    strand.pulled = true;
-    strand.visual.visible = false;
-    strand.hitMesh.visible = false;
-    this.cancelFrontPull();
-
-    const wp = new THREE.Vector3();
-    strand.anchor.getWorldPosition(wp);
-    this._spawnPluckEffect(wp, strand.grade);
-  }
-
-  launchGrabber(strand) {
-    if (this.grabberState.active) return false;
-    const wp = new THREE.Vector3();
-    if (strand) {
-      strand.anchor.getWorldPosition(wp);
-    } else {
-      wp.set(0, 1.94, -3.28);
-    }
-    this.grabberState = {
-      active: true,
-      phase: "extend",
-      t: 0,
-      targetStrand: strand,
-      targetPos: wp,
-      caughtStrandMesh: null,
-    };
-    this.grabberGroup.visible = true;
-    return true;
-  }
-
-  abortGrabber() {
-    if (!this.grabberState.active) return;
-    this.grabberState.phase = "retract";
-    this.grabberState.t = Math.max(this.grabberState.t, 0.05);
-  }
-
-  _spawnPluckEffect(worldPos, grade) {
-    const col = grade === "gold" ? 0xfacc15 : grade === "gray" ? 0xe2e8f0 : 0x38bdf8;
-    for (let i = 0; i < 7; i++) {
-      const sp = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.045, 0),
-        new THREE.MeshBasicMaterial({ color: col })
-      );
-      sp.position.copy(worldPos);
-      this.scene.add(sp);
-      this.sparkles.push({
-        mesh: sp,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 1.2 + Math.random() * 1.4, (Math.random() - 0.5) * 1.4),
-        life: 0.55,
-      });
-    }
-
-    // 뽑힌 가닥이 플레이어 쪽으로 날아옴
-    const fly = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.016, 0.016, 0.24, 5),
-      flatMat(HAIR_GRADES[grade]?.color || 0x22242c)
-    );
-    fly.position.copy(worldPos);
-    this.scene.add(fly);
-    this.flyingStrands.push({
-      mesh: fly,
-      start: worldPos.clone(),
-      end: this.camPos.clone().add(new THREE.Vector3(0, -0.32, -0.5)),
-      t: 0,
-    });
-  }
-
-  playCaughtCinematic(type) {
-    this.cancelFrontPull();
-    this.telescopeOn = false;
-    this._updateFovTarget();
-
-    if (type === "window_throw") {
-      this.cinematic = { mode: "thrown", t: 0 };
-      this.targetCamPos.set(1.6, 2.2, 0.8);
-      this.targetCamLook.set(-3.2, 2.3, -2.5);
-      this.thrownStudent.visible = true;
-      this.thrownStudent.position.set(0, 1.1, -2.1);
-    } else if (type === "cry_cancel") {
-      this.cinematic = { mode: "cry_exit", t: 0 };
-      this.targetCamPos.set(0.4, 1.9, -0.4);
-      this.targetCamLook.set(1.4, 1.5, -2.8);
-    } else if (type === "wig_suspend") {
-      this.cinematic = { mode: "wig_shock", t: 0 };
-      this.wigCapGroup.visible = false;
-      this.crownShine.visible = true;
-      this.targetCamPos.set(0.0, 1.85, -1.8);
-      this.targetCamLook.set(0.0, 1.85, -3.55);
-    } else if (type === "scapegoat") {
-      this.cinematic = { mode: "scapegoat", t: 0 };
-      if (this.scapegoatNPC) this.scapegoatNPC.bubble.visible = true;
-    }
-  }
-
-  setWigDetached(detached) {
-    if (detached) {
-      this.wigCapGroup.position.set(0.12, 0.48, 0.36);
-      this.wigCapGroup.rotation.set(-0.35, 0.2, 0.25);
-      this.crownShine.visible = true;
-    } else {
-      this.wigCapGroup.position.set(0, 0, 0);
-      this.wigCapGroup.rotation.set(0, 0, 0);
-    }
-  }
-
-  getHudAnchors() {
-    const rect = this.canvas.getBoundingClientRect();
-    const project = (vec) => {
-      const p = vec.clone().project(this.camera);
-      return {
-        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
-        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
-        visible: p.z < 1,
-      };
-    };
-
-    return {
-      frontSeat: project(new THREE.Vector3(0.0, 0.92, -1.95)),
-      backSeat: project(new THREE.Vector3(1.35, 0.96, 1.85)),
-      ipad: this.deskIpadGroup.visible
-        ? project(this.deskIpadGroup.position.clone().add(new THREE.Vector3(0, 0.21, 0)))
-        : { x: 0, y: 0, visible: false },
-      profHead: project(this.profHeadGroup.getWorldPosition(new THREE.Vector3())),
-      hairCenter: project(this.profHeadGroup.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.26, 0.16))),
-    };
-  }
-
-  update(dt, gameState, onGrabberHit) {
+  // ------------------------------------------------------------------ 메인 업데이트
+  // dt: 실제 델타 (카메라·트윈·파티클), gdt: 게임플레이 델타 (히트스톱 반영)
+  update(dt, gdt, st) {
     this.clock += dt;
+    this.tweens.update(dt);
+    this._hasTweezers = st.hasTweezers;
 
-    // 1. 시네마틱 카메라 & 연출
-    if (this.cinematic.mode === "intro_door") {
-      this.cinematic.t += dt;
-      const p = Math.min(1, this.cinematic.t / 1.2);
-      const ease = 1 - Math.pow(1 - p, 3);
-      this.doorPivot.rotation.y = 0.85 + ease * 0.68;
-      this.targetCamPos.set(2.2 - ease * 1.75, 1.72 + ease * 0.83, 6.25 - ease * 1.1);
-      this.targetCamLook.set(0.15 + ease * 0.3, 1.55 - ease * 0.4, -2.5 + ease * 0.9);
-    } else if (this.cinematic.mode === "thrown") {
-      this.cinematic.t += dt;
-      const p = Math.min(1, this.cinematic.t / 1.5);
-      this.windowPivot.rotation.y = Math.min(1.3, p * 3.5);
-      this.thrownStudent.position.set(-p * 7.8, 1.1 + Math.sin(p * Math.PI) * 2.4 + p * 1.4, -2.1 - p * 1.1);
-      this.thrownStudent.rotation.x += dt * 10;
-      this.thrownStudent.rotation.z += dt * 13;
-      this.profGroup.rotation.y = Math.PI * 0.55;
-    } else if (this.cinematic.mode === "cry_exit") {
-      this.cinematic.t += dt;
-      const p = Math.min(1, this.cinematic.t / 1.6);
-      this.profGroup.rotation.y = Math.PI * 0.35;
-      this.profGroup.position.x = p * 2.2;
-      this.profGroup.position.z = -3.55 + p * 6.5;
-      this.profGroup.position.y = 0.16 + Math.abs(Math.sin(this.clock * 14)) * 0.09;
-    } else if (this.cinematic.mode === "scapegoat") {
-      this.cinematic.t += dt;
-      this.profGroup.rotation.y = Math.PI * 0.82;
-      if (this.cinematic.t > 2.1) {
-        this.cinematic.mode = "none";
-        if (this.scapegoatNPC) this.scapegoatNPC.bubble.visible = false;
-      }
-    }
+    this._updateEnvironment(dt, st);
+    this._updateProfessor(gdt, st);
+    this._updateStudents(gdt);
+    this._updateSeatFx(dt);
+    this._updateCinematic(dt, st);
+    this._updateCamera(dt, st);
 
-    // 2. 교수님 관절 & 뒤돌아보기 & 고급 핀셋 발광
-    if (this.cinematic.mode === "none" || this.cinematic.mode === "intro_door") {
-      const ws = gameState.warnStage;
-      const spd = (gameState.prof?.writeSpeed || 1) * (gameState.isSpurt ? 1.35 : 1);
-      if (ws === "writing") {
-        this.profGroup.rotation.y = THREE.MathUtils.lerp(this.profGroup.rotation.y, 0, dt * 8);
-        this.profHeadGroup.rotation.y = THREE.MathUtils.lerp(this.profHeadGroup.rotation.y, 0, dt * 8);
-        this.profRightArm.rotation.z = Math.sin(this.clock * 8 * spd) * 0.24;
-        this.profRightArm.rotation.x = Math.cos(this.clock * 12 * spd) * 0.12;
-        this.warnMark.visible = false;
-      } else if (ws === "pre") {
-        this.profRightArm.rotation.z = THREE.MathUtils.lerp(this.profRightArm.rotation.z, 0, dt * 10);
-        this.warnMark.visible = false;
-      } else if (ws === "alert") {
-        // 어깨 움찔 + ! 경고
-        this.profGroup.rotation.y = THREE.MathUtils.lerp(
-          this.profGroup.rotation.y,
-          Math.sin(this.clock * 40) * 0.12,
-          dt * 12
-        );
-        this.profHeadGroup.rotation.y = THREE.MathUtils.lerp(this.profHeadGroup.rotation.y, 0.38, dt * 9);
-        this.warnMark.visible = true;
-      } else if (ws === "watch") {
-        const targetYaw = gameState.isFakeTurn ? Math.PI * 0.34 : Math.PI;
-        this.profGroup.rotation.y = THREE.MathUtils.lerp(this.profGroup.rotation.y, targetYaw, dt * 12);
-        this.profHeadGroup.rotation.y = THREE.MathUtils.lerp(this.profHeadGroup.rotation.y, 0, dt * 10);
-        this.warnMark.visible = !gameState.isFakeTurn;
-      }
-
-      // 4~5단계 또는 가발 벗겨짐 시 정수리 반짝
-      const showCrown = gameState.pulledCount >= 32 || gameState.wigOff;
-      this.crownShine.visible = showCrown;
-      if (showCrown) {
-        this.crownShine.rotation.y += dt * 4.5;
-        const sc = 0.85 + Math.sin(this.clock * 8) * 0.25;
-        this.crownShine.scale.setScalar(sc);
-      }
-
-      // 고급 핀셋 보유 시 고정핀 붉게 반짝
-      for (const s of this.strands) {
-        if (s.grade === "pin" && !s.pulled) {
-          if (gameState.hasTweezers) {
-            const glow = 0.55 + 0.45 * Math.sin(this.clock * 9);
-            s.mat.emissive.setHex(0xef4444);
-            s.mat.emissiveIntensity = glow * 1.4;
-          } else {
-            s.mat.emissive.setHex(0x000000);
-            s.mat.emissiveIntensity = 0;
-          }
-        }
-      }
-    }
-
-    // 3. 3D 긴 집게팔 애니메이션 (뒷자리)
-    if (this.grabberState.active) {
-      const gs = this.grabberState;
-      const origin = new THREE.Vector3(1.24, 1.18, 1.48);
-      const extendDur = 0.38;
-      const retractDur = 0.38;
-      gs.t += dt;
-
-      let frac = 0;
-      if (gs.phase === "extend") {
-        frac = Math.min(1, gs.t / extendDur);
-        if (frac >= 1) {
-          gs.phase = "retract";
-          gs.t = 0;
-          if (onGrabberHit && gs.targetStrand) {
-            onGrabberHit(gs.targetStrand);
-          }
-        }
-      } else {
-        frac = Math.max(0, 1 - gs.t / retractDur);
-        if (frac <= 0) {
-          gs.active = false;
-          gs.phase = "idle";
-          this.grabberGroup.visible = false;
-        }
-      }
-
-      if (this.grabberGroup.visible) {
-        const tip = new THREE.Vector3().lerpVectors(origin, gs.targetPos, frac);
-        const dir = new THREE.Vector3().subVectors(tip, origin);
-        const dist = Math.max(0.05, dir.length());
-        const step = dist / this.grabberLinks.length;
-        this.grabberLinks.forEach((seg, idx) => {
-          const pos = new THREE.Vector3().lerpVectors(origin, tip, (idx + 0.5) / this.grabberLinks.length);
-          seg.position.copy(pos);
-          seg.lookAt(tip);
-          seg.scale.z = step * 1.45;
-        });
-        this.grabberClaw.position.copy(tip);
-        this.grabberClaw.lookAt(gs.targetPos.clone().add(dir));
-        const pinch = gs.phase === "extend" && frac > 0.85 ? 0.02 : 0.075;
-        this.clawLeft.position.x = -pinch;
-        this.clawRight.position.x = pinch;
-      }
-    }
-
-    // 4. 뽑혀 날아가는 가닥 & 파티클
-    for (let i = this.flyingStrands.length - 1; i >= 0; i--) {
-      const f = this.flyingStrands[i];
-      f.t += dt * 2.5;
-      if (f.t >= 1) {
-        this.scene.remove(f.mesh);
-        this.flyingStrands.splice(i, 1);
-      } else {
-        f.mesh.position.lerpVectors(f.start, f.end, f.t);
-        f.mesh.position.y += Math.sin(f.t * Math.PI) * 0.45;
-        f.mesh.rotation.z += dt * 15;
-      }
-    }
-    for (let i = this.sparkles.length - 1; i >= 0; i--) {
-      const sp = this.sparkles[i];
-      sp.life -= dt;
-      if (sp.life <= 0) {
-        this.scene.remove(sp.mesh);
-        this.sparkles.splice(i, 1);
-      } else {
-        sp.mesh.position.addScaledVector(sp.vel, dt);
-        sp.vel.y -= dt * 4.5;
-        sp.mesh.scale.setScalar(sp.life * 1.6);
-      }
-    }
-
-    // 5. 자리 선택 화살표 통통 애니메이션
-    for (const desk of [this.frontDesk, this.backDesk]) {
-      const arr = desk.getObjectByName("seatArrow");
-      if (arr && arr.visible) {
-        arr.position.y = 1.38 + Math.sin(this.clock * 4.5) * 0.1;
-        arr.rotation.y += dt * 1.6;
-      }
-    }
-
-    // 6. 카메라 스무딩 + 망원경 손떨림 + 엎드리기
-    const hideOffset = this.hiding ? new THREE.Vector3(0, -0.45, 0.06) : new THREE.Vector3();
-    const desiredPos = this.targetCamPos.clone().add(hideOffset);
-    if (this.camPos.distanceToSquared(desiredPos) < 0.00001) {
-      this.camPos.copy(desiredPos);
-    } else {
-      this.camPos.lerp(desiredPos, Math.min(1, dt * 8));
-    }
-
-    let look = this.targetCamLook.clone();
-    if (this.hiding) {
-      look.y -= 0.72;
-    } else if (this.telescopeOn) {
-      // 뒷자리 망원경: 뒤통수 가닥 정중앙 조준 + 미세 손떨림
-      look.y += 0.24;
-      look.x += Math.sin(this.clock * 2.3) * 0.095 + Math.cos(this.clock * 5.7) * 0.032;
-      look.y += Math.cos(this.clock * 3.1) * 0.075 + Math.sin(this.clock * 6.3) * 0.024;
-    }
-    this.camLook.lerp(look, Math.min(1, dt * 10));
-
-    const targetFov = this.telescopeOn ? 20 : this.baseFov;
-    if (Math.abs(this.currentFov - targetFov) > 0.05) {
-      this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 10));
-      this.camera.fov = this.currentFov;
-      this.camera.updateProjectionMatrix();
-    }
-
-    this.camera.position.copy(this.camPos);
-    this.camera.lookAt(this.camLook);
-
-    if (gameState.phase === "PLAYING" || gameState.phase === "WIG_QTE") {
-      this.setClockProgress(gameState.elapsed, gameState.elapsed >= SPURT_TIME);
-    }
+    // 피킹/잠금은 최종 카메라 기준
+    this.camera.updateMatrixWorld();
+    this.prof.root.updateMatrixWorld(true);
+    this._projectStrands();
+    this._updateHair(dt, st);
+    this._updatePull(dt);
+    this._updateGrabber(gdt);
+    this._updateLock();
+    this._updateIpad(dt, st);
+    this._updateFlyers(dt);
+    this.particles.update(dt);
+    this.popups.update(dt, this.camera, this.viewW, this.viewH);
 
     this.renderer.render(this.scene, this.camera);
   }
+
+  _updateEnvironment(dt, st) {
+    // 구름 흐름
+    this.skyTex.offset.x = (this.skyTex.offset.x + dt * 0.004) % 1;
+    // 햇살 일렁임
+    for (let i = 0; i < this.rays.length; i++) {
+      this.rays[i].material.opacity = 0.2 + 0.08 * Math.sin(this.clock * 0.6 + i * 1.3) + (this.telescopeOn ? -0.1 : 0);
+    }
+    // 먼지
+    const pos = this.dust.geometry.attributes.position;
+    const seeds = this.dustSeeds;
+    for (let i = 0; i < pos.count; i++) {
+      const s = seeds[i * 4 + 3];
+      pos.setXYZ(
+        i,
+        seeds[i * 4] + Math.sin(this.clock * 0.21 + s) * 0.18,
+        seeds[i * 4 + 1] + Math.sin(this.clock * 0.17 + s * 1.3) * 0.16,
+        seeds[i * 4 + 2] + Math.cos(this.clock * 0.19 + s * 0.7) * 0.18
+      );
+    }
+    pos.needsUpdate = true;
+
+    // 벽시계: 1초 = 1분 (09:00 → 10:15). 타이틀은 08:58에서 실시간
+    let minutes;
+    if (st.phase === "TITLE" || st.phase === "INTRO_DOOR" || st.phase === "SEAT_SELECT") minutes = -2 + this.clock / 60;
+    else minutes = st.elapsed;
+    const total = 9 * 60 + minutes;
+    this.minHand.rotation.z = -((total % 60) / 60) * Math.PI * 2;
+    this.hourHand.rotation.z = -(((total / 60) % 12) / 12) * Math.PI * 2;
+    this.secHand.rotation.z = st.phase === "PLAYING" ? -(st.elapsed % 1) * Math.PI * 2 : -((this.clock % 60) / 60) * Math.PI * 2;
+    if (st.isSpurt) {
+      const p = 0.5 + 0.5 * Math.sin(this.clock * 9);
+      this.clockRimMat.color.setRGB(0.7 + 0.3 * p, 0.12, 0.1);
+      this.clockRimMat.emissive.setRGB(0.5 * p, 0.02, 0.0);
+    } else {
+      this.clockRimMat.color.setHex(0x2b3440);
+      this.clockRimMat.emissive.setHex(0x000000);
+    }
+  }
+
+  _updateProfessor(dt, st) {
+    const P = this.prof;
+    const A = this.profAnim;
+    if (this.cine.mode !== "none" && this.cine.mode !== "intro" && this.cine.mode !== "scapegoat") return;
+    const ws = st.phase === "PLAYING" || st.phase === "WIG_QTE" ? st.warnStage : "writing";
+    const spd = (st.prof?.writeSpeed || 1) * (st.isSpurt ? 1.35 : 1);
+    let targetYaw = 0;
+    let headYaw = 0;
+    const writing = ws === "writing" && this.cine.mode !== "scapegoat";
+    if (writing) {
+      A.writeT += dt * spd;
+      // 판서: 오른팔 위로 + 분필 원 그리기
+      P.armR.shoulder.rotation.x = 2.2 + Math.sin(A.writeT * 7) * 0.12;
+      P.armR.shoulder.rotation.z = 0.3 + Math.cos(A.writeT * 5.3) * 0.15;
+      P.armR.elbow.rotation.x = 0.35 + Math.sin(A.writeT * 11) * 0.12;
+      P.armL.shoulder.rotation.x = 0.35;
+      P.armL.elbow.rotation.x = 1.1;
+      P.torso.rotation.z = Math.sin(A.writeT * 2.4) * 0.03;
+      P.root.position.x = PROF_POS.x + Math.sin(A.writeT * 0.3) * 0.28;
+      headYaw = Math.sin(A.writeT * 1.3) * 0.12;
+      // 판서 진행 → 칠판 글자
+      this.boardReveal += dt * 0.045 * spd;
+      if (this.boardReveal > 1.25) this._setBoard(this.profCfg, this.boardSet + 1);
+      this.board.draw(Math.min(1, this.boardReveal));
+      if (Math.floor(A.writeT * 6) !== Math.floor((A.writeT - dt * spd) * 6)) this.emitChalk();
+    } else if (ws === "pre") {
+      P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 1.7, 10, dt);
+    } else if (ws === "alert") {
+      targetYaw = Math.sin(this.clock * 38) * 0.06;
+      headYaw = 0.5;
+      P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 0.6, 8, dt);
+    } else if (ws === "watch" || this.cine.mode === "scapegoat") {
+      targetYaw = st.isFakeTurn ? Math.PI * 0.32 : Math.PI;
+      if (this.cine.mode === "scapegoat") targetYaw = Math.PI * 0.85;
+      P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 0.25, 8, dt);
+      P.armR.elbow.rotation.x = damp(P.armR.elbow.rotation.x, 0.5, 8, dt);
+      P.armL.shoulder.rotation.x = damp(P.armL.shoulder.rotation.x, 0.3, 8, dt);
+    }
+    A.yaw = damp(A.yaw, targetYaw, ws === "watch" ? 14 : 9, dt);
+    P.root.rotation.y = A.yaw;
+    A.headJerk = Math.max(0, A.headJerk - dt * 5);
+    P.headPivot.rotation.y = damp(P.headPivot.rotation.y, headYaw, 8, dt);
+    P.headPivot.rotation.x = -A.headJerk * 0.18 + Math.sin(this.clock * 2.1) * 0.02;
+    // 경고 !
+    const showWarn = (ws === "alert" || (ws === "watch" && !st.isFakeTurn)) && st.phase === "PLAYING";
+    if (showWarn && !P.warnMark.visible) {
+      P.warnMark.visible = true;
+      P.warnMark.scale.setScalar(0.01);
+      this.tweens.tween(0.25, (t) => P.warnMark.scale.setScalar(Math.max(0.01, t)), easeOutBack);
+    } else if (!showWarn) P.warnMark.visible = false;
+    if (P.warnMark.visible) {
+      P.warnMark.position.y = 2.55 + Math.sin(this.clock * 10) * 0.04;
+      P.warnMark.rotation.y = -A.yaw + Math.sin(this.clock * 6) * 0.3;
+    }
+    // 표정 (3D 얼굴)
+    const stage = st.mirrorStage || 1;
+    const sad = stage >= 3 ? 1 : 0;
+    P.face.brows[0].rotation.z = ws === "watch" && !st.isFakeTurn ? -0.35 : sad ? 0.35 : 0;
+    P.face.brows[1].rotation.z = ws === "watch" && !st.isFakeTurn ? 0.35 : sad ? -0.35 : 0;
+    const cry = stage >= 4 || (st.prof?.id === "crybaby" && st.pulledCount >= 10);
+    for (const t of P.face.tears) {
+      t.visible = cry;
+      if (cry) t.position.y = -0.04 - ((this.clock * 0.6) % 0.12);
+    }
+    // 대머리 반짝 & 광택
+    const ratio = clamp((st.pulledCount || 0) / 50, 0, 1);
+    if (!st.wigOff) {
+      this.shineSprite.material.opacity = Math.pow(ratio, 0.8) * (0.75 + 0.25 * Math.sin(this.clock * 5));
+      this.shineSprite.scale.setScalar(0.12 + ratio * 0.22);
+    }
+    P.skinMat.roughness = lerp(0.55, 0.18, ratio);
+  }
+
+  _updateHair(dt, st) {
+    const t = this.clock;
+    const pinGlow = st.hasTweezers ? 0.6 + 0.4 * Math.sin(t * 9) : 0;
+    this.hairMats.pin.emissive.setRGB(pinGlow, pinGlow * 0.08, pinGlow * 0.05);
+    this.hairHl.pin.emissive.setRGB(st.hasTweezers ? 1 : 0.6, st.hasTweezers ? 0.15 : 0.6, st.hasTweezers ? 0.1 : 0.6);
+    for (const s of this.strands) {
+      if (s.pulled || (this.pull.active && this.pull.strand === s)) continue;
+      s.wiggle = Math.max(0, s.wiggle - dt * 1.6);
+      const hov = this.hoverStrand === s ? 1 : 0;
+      const amp = 0.06 + s.wiggle * 0.25 + hov * 0.12;
+      const f = 2.2 + hov * 9;
+      _e1.set(Math.sin(t * f + s.phase) * amp, 0, Math.cos(t * f * 0.8 + s.phase) * amp * 0.7);
+      _q1.setFromEuler(_e1);
+      s.mesh.quaternion.copy(s.baseQuat).multiply(_q1);
+      if (s.grade === "gold") {
+        const k = 1 + 0.08 * Math.sin(t * 6 + s.phase);
+        s.mesh.scale.setScalar(k);
+      }
+    }
+  }
+
+  _updateLock() {
+    if (!(this.seat === "back" && this.telescopeOn && this.rig.scope > 0.8)) {
+      this.locked = null;
+      return;
+    }
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    const r = Math.min(this.viewW, this.viewH) * 0.075;
+    this.locked = this.pickStrandScreen(cx, cy, r);
+  }
+
+  _updateIpad(dt, st) {
+    const g = this.ipad.group;
+    if (!g.visible) return;
+    const playing = st.phase === "PLAYING";
+    const unread = st.ipadUnread || 0;
+    this.ipadPulse += dt;
+    const pulse = 0.5 + 0.5 * Math.sin(this.ipadPulse * 5);
+    const base = unread > 0 ? 0.35 + 0.45 * pulse : 0.12 + 0.1 * pulse;
+    this.ipad.glowMat.opacity = playing && !this.telescopeOn && !this.hiding ? base + (this.ipadHover ? 0.3 : 0) : 0;
+    const k = this.ipadHover ? 1.06 : 1 + (unread > 0 ? 0.02 * pulse : 0);
+    this.ipad.tilt.scale.setScalar(damp(this.ipad.tilt.scale.x, k, 14, dt));
+    this.badge.visible = unread > 0;
+    if (this.badge.visible) this.badge.scale.setScalar(0.085 + 0.012 * pulse);
+    g.visible = !(this.seat === "back" && this.rig.scope > 0.5);
+  }
+
+  _updateSeatFx(dt) {
+    for (const k of ["front", "back"]) {
+      const f = this.seatFx[k];
+      const target = this.rig.mode === "seat" ? 1 : 0;
+      f.on = damp(f.on, target, 6, dt);
+      f.hover = damp(f.hover, this.hoverSeat === k ? 1 : 0, 12, dt);
+      const p = 0.5 + 0.5 * Math.sin(this.clock * 4 + (k === "back" ? 1.5 : 0));
+      f.glow.material.opacity = f.on * (0.25 + 0.25 * p + 0.35 * f.hover);
+      f.ringMat.opacity = f.on * (0.55 + 0.35 * f.hover);
+      f.disc.material.opacity = f.on * (0.1 + 0.15 * f.hover);
+      const sc = 1 + 0.06 * Math.sin(this.clock * 3) + f.hover * 0.12;
+      f.ring.scale.set(sc, sc, 1);
+    }
+  }
+
+  _updateStudents(dt) {
+    for (const s of this.students) {
+      s.phase += dt;
+      const t = s.phase;
+      if (s.mode === 1) {
+        // 졸기
+        s.headPivot.rotation.x = 0.35 + Math.max(0, Math.sin(t * 0.8)) * 0.35;
+      } else if (s.mode === 2) {
+        s.headPivot.rotation.x = 0.55;
+        s.arms[1].elbow.rotation.x = 1.6;
+      } else if (s.mode === 4) {
+        s.headPivot.rotation.y = Math.sin(t * 0.7) * 0.5;
+      } else {
+        s.headPivot.rotation.x = 0.2 + Math.sin(t * 1.3) * 0.05;
+        s.arms[1].elbow.rotation.x = 1.0 + Math.sin(t * 14) * 0.08;
+      }
+      s.torso.rotation.z = Math.sin(t * 0.9) * 0.03;
+    }
+  }
+
+  _updateCinematic(dt, st) {
+    const c = this.cine;
+    if (c.mode === "none") return;
+    c.t += dt;
+    const P = this.prof;
+    const r = this.rig;
+    if (c.mode === "intro") {
+      // 0~0.85s 문 열림 + 다가감, 0.85~1.7s 교실 안으로
+      const t1 = clamp(c.t / 0.85, 0, 1);
+      this.doorPivot.rotation.y = -easeOutCubic(t1) * 1.75;
+      if (c.t < 0.85) {
+        r.basePos.set(2.1, 1.62, 8.6 - easeInOutCubic(t1) * 2.2);
+        r.baseLook.set(2.1, 1.45, 5.0);
+      } else {
+        const t2 = easeInOutCubic(clamp((c.t - 0.85) / 0.85, 0, 1));
+        const a = this.camera.aspect;
+        const endPos = a < 0.8 ? _v1.set(2.6, 3.05, 5.15) : a < 1.2 ? _v1.set(2.4, 2.85, 5.1) : _v1.set(2.2, 2.6, 5.05);
+        const endLook = a < 0.8 ? _v2.set(1.0, 0.35, -1.2) : a < 1.2 ? _v2.set(0.9, 0.45, -1.4) : _v2.set(0.6, 0.65, -1.8);
+        r.basePos.set(lerp(2.1, endPos.x, t2), lerp(1.62, endPos.y, t2), lerp(6.4, endPos.z, t2));
+        r.baseLook.set(lerp(2.1, endLook.x, t2), lerp(1.45, endLook.y, t2), lerp(5.0, endLook.z, t2));
+      }
+      return;
+    }
+    if (c.mode === "window_throw") {
+      const p = clamp(c.t / 1.5, 0, 1);
+      P.root.rotation.y = damp(P.root.rotation.y, Math.PI * 0.6, 10, dt);
+      P.armR.shoulder.rotation.x = 2.6 * Math.min(1, c.t * 3);
+      if (this.windowSash) this.windowSash.rotation.y = Math.min(1.4, c.t * 4);
+      const g = this.thrown.group;
+      const start = _v1.set(this.seat === "back" ? BACK_DESK.x : 0, 1.2, this.seat === "back" ? BACK_DESK.z : FRONT_DESK.z);
+      g.position.set(lerp(start.x, -9, p), start.y + Math.sin(p * Math.PI) * 2.0 + p * 1.6, lerp(start.z, -0.6, p));
+      g.rotation.x += dt * 9;
+      g.rotation.z += dt * 12;
+      if (p >= 1 && !c.sparkled) {
+        c.sparkled = true;
+        g.visible = false;
+        this.particles.burst(_v2.set(-6.5, 3.4, -0.6), { kind: "glint", count: 10, color: 0xfff1a8, speed: 1.4, up: 0.5, gravity: 0, life: 0.9, size: 0.35 });
+      }
+    } else if (c.mode === "cry_cancel") {
+      const p = clamp(c.t / 1.6, 0, 1);
+      P.root.rotation.y = Math.PI * 0.75;
+      P.root.position.set(lerp(PROF_POS.x, 2.1, p), PROF_POS.y + Math.abs(Math.sin(c.t * 16)) * 0.08, lerp(PROF_POS.z, 4.6, p));
+      P.armR.shoulder.rotation.x = 2.6;
+      P.armL.shoulder.rotation.x = 2.6;
+      if (Math.floor(c.t * 8) !== Math.floor((c.t - dt) * 8)) this.emitSweat(3, true);
+      this.rig.baseLook.copy(P.root.position).setY(1.6);
+    } else if (c.mode === "wig_suspend") {
+      P.root.rotation.y = damp(P.root.rotation.y, Math.PI, 12, dt);
+      this.shineSprite.material.opacity = 0.8 + 0.2 * Math.sin(this.clock * 12);
+      this.shineSprite.scale.setScalar(0.45 + 0.1 * Math.sin(this.clock * 8));
+      this.profBubble.position.copy(P.head.getWorldPosition(_v1)).add(_v2.set(0.55, 0.35, 0.2));
+    } else if (c.mode === "scapegoat") {
+      if (this.scapegoat) {
+        this.scapeBubble.position.copy(this.scapegoat.headPivot.getWorldPosition(_v1)).add(_v2.set(0, 0.55, 0));
+        this.scapegoat.headPivot.rotation.y = Math.sin(this.clock * 20) * 0.3;
+      }
+      if (c.t > 2.0) {
+        c.mode = "none";
+        this.scapeBubble.visible = false;
+      }
+    }
+  }
+
+  _updateCamera(dt, st) {
+    const r = this.rig;
+    if (r.mode === "title") this._titlePose(this.clock);
+
+    // 기준 자세 → 모드별 추가
+    const pos = _v1.copy(r.basePos);
+    const look = _v2.copy(r.baseLook);
+    r.lean = damp(r.lean, r.leanTarget, r.leanTarget > r.lean ? 7 : 12, dt);
+    r.hide = damp(r.hide, this.hiding ? 1 : 0, 14, dt);
+    r.scope = damp(r.scope, this.telescopeOn ? 1 : 0, 10, dt);
+
+    if (r.mode === "front") {
+      // 당길 때 몸을 앞으로 숙임, 놓으면 원위치
+      const pullT = this.pull.active && !this.pull.releasing ? this.pull.tension : 0;
+      _v3.subVectors(look, pos).normalize();
+      pos.addScaledVector(_v3, r.lean * 0.34 + pullT * 0.1);
+      pos.y += r.lean * 0.06;
+      const breathe = Math.sin(this.clock * 1.6) * 0.006;
+      pos.y += breathe;
+    } else if (r.mode === "back") {
+      // 망원경 조준 (관성 + 손떨림)
+      const a = this.aim;
+      const k = 60;
+      const c = 13;
+      a.vel.x += ((a.target.x - a.cur.x) * k - a.vel.x * c) * dt;
+      a.vel.y += ((a.target.y - a.cur.y) * k - a.vel.y * c) * dt;
+      a.cur.x += a.vel.x * dt;
+      a.cur.y += a.vel.y * dt;
+      const head = _v3.set(PROF_POS.x, PROF_POS.y + 1.98, PROF_POS.z);
+      _plane.normal.subVectors(head, pos).normalize();
+      const fwd = _plane.normal;
+      const right = _m3right(fwd);
+      const upv = _m3up(fwd, right);
+      const swayAmp = 0.022 + (st.isSpurt ? 0.008 : 0);
+      const sx = smoothNoise(this.clock * 1.7, 11) * swayAmp + Math.sin(this.clock * 0.9) * swayAmp * 0.5;
+      const sy = smoothNoise(this.clock * 1.9, 12) * swayAmp * 0.8 + Math.sin(this.clock * 1.3) * swayAmp * 0.4;
+      a.world.copy(head).addScaledVector(right, a.cur.x * 0.55 + sx).addScaledVector(upv, a.cur.y * 0.4 + 0.12 + sy);
+      look.lerp(a.world, r.scope);
+      // 숨기: 엎드려 책상 보기
+      if (r.hide > 0.001) {
+        pos.y -= r.hide * 0.5;
+        pos.z -= r.hide * 0.1;
+        look.lerp(_v3.set(pos.x, 0.6, pos.z - 0.7), r.hide);
+      }
+    }
+
+    if (r.snap) {
+      r.pos.copy(pos);
+      r.look.copy(look);
+      r.snap = false;
+    } else {
+      const lam = r.mode === "cine" ? 7 : r.mode === "title" ? 3 : 13;
+      r.pos.x = damp(r.pos.x, pos.x, lam, dt);
+      r.pos.y = damp(r.pos.y, pos.y, lam, dt);
+      r.pos.z = damp(r.pos.z, pos.z, lam, dt);
+      const ll = r.scope > 0.5 ? 30 : lam * 1.3;
+      r.look.x = damp(r.look.x, look.x, ll, dt);
+      r.look.y = damp(r.look.y, look.y, ll, dt);
+      r.look.z = damp(r.look.z, look.z, ll, dt);
+    }
+
+    // FOV: 기본(화면비) → 망원경 → 장력 줌 → 펀치
+    r.fovPunch *= Math.exp(-dt / 0.18);
+    r.zoom = damp(r.zoom, this.pull.tension * 6 * (this.pull.active ? 1 : 0), 10, dt);
+    const scopeFov = 10.5;
+    const fov = lerp(r.fovBase, scopeFov, r.scope) - r.zoom + r.fovPunch * (r.scope > 0.5 ? 0.25 : 1);
+    if (Math.abs(fov - this.camera.fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.position.copy(r.pos);
+    this.camera.lookAt(r.look);
+    this.shake.apply(dt, this.camera);
+  }
+}
+
+// --- 작은 헬퍼 (할당 없이) ---
+const _hv = new THREE.Vector3();
+const _rv = new THREE.Vector3();
+const _uv = new THREE.Vector3();
+function _q2v(camPos, p) {
+  return _hv.subVectors(camPos, p).normalize();
+}
+function _m3right(fwd) {
+  return _rv.crossVectors(fwd, _up).normalize();
+}
+function _m3up(fwd, right) {
+  return _uv.crossVectors(right, fwd).normalize();
+}
+const _nv = new THREE.Vector3();
+function _ndcV3(c, end) {
+  return _nv.copy(c).add(end);
 }
