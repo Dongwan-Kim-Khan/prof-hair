@@ -457,12 +457,12 @@ export function makeProfessor() {
   head.add(mouth);
   face.mouth = mouth;
 
-  // 옆·뒷머리 띠 (뽑히지 않는 말발굽 모양)
+  // 옆·뒷머리 띠 (뽑히지 않는 말발굽 모양 — 뒤통수 +Z와 양 귀 ±X 뒤쪽에만 배치)
   const fringeMat = toyMat(0x2a2a30, { roughness: 0.55 });
-  const fringe = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.055, 6, 20, Math.PI * 1.25), fringeMat);
-  fringe.rotation.set(Math.PI / 2, 0, -Math.PI * 0.125 - Math.PI / 2);
-  fringe.position.y = -0.04;
-  fringe.scale.set(1, 1, 1.3);
+  const fringe = new THREE.Mesh(new THREE.TorusGeometry(0.282, 0.046, 6, 20, Math.PI), fringeMat);
+  fringe.rotation.set(Math.PI / 2, 0, 0);
+  fringe.position.y = -0.05;
+  fringe.scale.set(1, 1, 1.25);
   head.add(fringe);
 
   // 가발/머리숱 그룹 (패치 + 가닥) — 가발핀에 걸리면 통째로 벗겨진다
@@ -471,7 +471,7 @@ export function makeProfessor() {
 
   // 가발 이음새 띠 (가발 교수님 전용: 뒤통수 아래 경계에 살짝 들뜬 가발 테두리 + 두피 틈)
   const wigSeam = new THREE.Group();
-  wigSeam.rotation.x = -Math.atan2(0.78, 0.63);
+  wigSeam.rotation.x = -Math.atan2(0.52, 0.85);
   const scalpRim = new THREE.Mesh(
     new THREE.TorusGeometry(0.306, 0.011, 6, 28, Math.PI * 1.1),
     toyMat(0xf8d7bb, { roughness: 0.45 })
@@ -658,34 +658,80 @@ export function makeGrabber(links = 11) {
 }
 
 // ---------- 말풍선 스프라이트 ----------
-export function makeSpeechSprite(text, { bg = "#ffffff", fg = "#111827", w = 512, h = 160 } = {}) {
+export function drawSpeechBubble(c, text, { bg = "#ffffff", fg = "#14161c" } = {}) {
+  const w = c.width;
+  const h = c.height;
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+
+  const bx = 14;
+  const by = 10;
+  const bw = w - 28;
+  const bh = h - 46;
+  const rad = 32;
+
+  ctx.fillStyle = "rgba(15, 20, 28, 0.32)";
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(bx + 4, by + 7, bw, bh, rad) : ctx.rect(bx + 4, by + 7, bw, bh);
+  ctx.fill();
+
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = "#14161c";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, rad) : ctx.rect(bx, by, bw, bh);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(w * 0.44, by + bh - 3);
+  ctx.lineTo(w * 0.5, h - 6);
+  ctx.lineTo(w * 0.56, by + bh - 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(w * 0.44, by + bh);
+  ctx.lineTo(w * 0.5, h - 6);
+  ctx.lineTo(w * 0.56, by + bh);
+  ctx.stroke();
+
+  const s = String(text || "").trim();
+  const maxW = bw - 48;
+  let size = 46;
+  while (size > 30) {
+    ctx.font = `900 ${size}px ${FONT}`;
+    if (ctx.measureText(s).width <= maxW) break;
+    size -= 2;
+  }
+  ctx.fillStyle = fg;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const cy = by + bh / 2 + 2;
+  if (ctx.measureText(s).width <= maxW) {
+    ctx.fillText(s, w / 2, cy);
+  } else {
+    ctx.font = `900 32px ${FONT}`;
+    let split = Math.floor(s.length / 2);
+    const midSpace = s.lastIndexOf(" ", split + 3);
+    if (midSpace > 2 && midSpace < s.length - 2) split = midSpace;
+    const l1 = s.slice(0, split).trim();
+    const l2 = s.slice(split).trim();
+    ctx.fillText(l1, w / 2, cy - 20);
+    ctx.fillText(l2, w / 2, cy + 20);
+  }
+}
+
+export function makeSpeechSprite(text, { bg = "#ffffff", fg = "#14161c", w = 768, h = 192 } = {}) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(10, 14, w - 20, h - 44, 28) : ctx.rect(10, 14, w - 20, h - 44);
-  ctx.fill();
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(6, 6, w - 20, h - 44, 28) : ctx.rect(6, 6, w - 20, h - 44);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(w * 0.42, h - 40);
-  ctx.lineTo(w * 0.5, h - 6);
-  ctx.lineTo(w * 0.56, h - 40);
-  ctx.fill();
-  ctx.fillStyle = fg;
-  ctx.font = `900 54px ${FONT}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, w / 2 - 6, (h - 44) / 2 + 8);
+  drawSpeechBubble(c, text, { bg, fg });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, toneMapped: false }));
-  sp.scale.set(0.9, 0.9 * (h / w), 1);
+  sp.scale.set(1.45, 1.45 * (h / w), 1);
   sp.renderOrder = 10;
+  sp.userData = { canvas: c, tex, text };
   return sp;
 }
 

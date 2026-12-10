@@ -1,5 +1,5 @@
 // localStorage 저장 · 도전장 URL 파싱/생성 · 클립보드 복사 · 성적표 PNG 생성
-import { ENDING_ORDER } from "./constants.js";
+import { ENDING_ORDER, HAIR_GRADES } from "./constants.js";
 
 const STORAGE_KEY = "prof_hair_save_v1";
 
@@ -9,6 +9,9 @@ function defaultSave() {
     bestStrands: 0,
     bestCash: 0,
     bestSurvival: 0,
+    wallet: 0,
+    totalCashEarned: 0,
+    ownedItems: { scapegoat: 0, question: 0, tweezers: 0 },
     unlockedEndings: [],
     achievements: [],
   };
@@ -19,9 +22,17 @@ export function loadSave() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultSave();
     const parsed = JSON.parse(raw);
+    const items = parsed.ownedItems || {};
     return {
       ...defaultSave(),
       ...parsed,
+      wallet: Math.max(0, Number(parsed.wallet) || 0),
+      totalCashEarned: Math.max(0, Number(parsed.totalCashEarned) || 0),
+      ownedItems: {
+        scapegoat: Math.max(0, Number(items.scapegoat) || 0),
+        question: Math.max(0, Number(items.question) || 0),
+        tweezers: Math.max(0, Number(items.tweezers) || 0),
+      },
       unlockedEndings: Array.isArray(parsed.unlockedEndings)
         ? parsed.unlockedEndings.filter((id) => ENDING_ORDER.includes(id))
         : [],
@@ -38,11 +49,34 @@ export function writeSave(save) {
   } catch (_) {}
 }
 
+export function getFixedPrices(profCfg) {
+  const m = profCfg?.priceMult || 1;
+  const out = {};
+  for (const g of ["normal", "gray", "gold"]) {
+    out[g] = Math.round((HAIR_GRADES[g].basePrice * m) / 500) * 500;
+  }
+  return out;
+}
+
+export function saveWalletAndItems(wallet, ownedItems, addEarned = 0) {
+  const save = loadSave();
+  save.wallet = Math.max(0, Math.round(wallet || 0));
+  if (addEarned > 0) save.totalCashEarned = (save.totalCashEarned || 0) + Math.round(addEarned);
+  save.bestCash = Math.max(save.bestCash || 0, save.wallet);
+  save.ownedItems = {
+    scapegoat: Math.max(0, Number(ownedItems?.scapegoat) || 0),
+    question: Math.max(0, Number(ownedItems?.question) || 0),
+    tweezers: Math.max(0, Number(ownedItems?.tweezers) || 0),
+  };
+  writeSave(save);
+  return save;
+}
+
 export function recordResult({ endingId, strands, totalCash, elapsed, hiddenPerfectCover }) {
   const save = loadSave();
   save.plays += 1;
   if (strands > save.bestStrands) save.bestStrands = strands;
-  if (totalCash > save.bestCash) save.bestCash = totalCash;
+  save.bestCash = Math.max(save.bestCash || 0, totalCash || 0, save.wallet || 0);
   if (elapsed > save.bestSurvival) save.bestSurvival = Number(elapsed.toFixed(1));
   if (endingId && !save.unlockedEndings.includes(endingId)) {
     save.unlockedEndings.push(endingId);
@@ -165,7 +199,7 @@ export function renderReportCardCanvas(data) {
   ctx.textAlign = "left";
   ctx.fillStyle = "#4b5563";
   ctx.font = '700 28px "NotoKR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  ctx.fillText(`담당: ${data.profName}  |  자리: ${data.seatLabel}`, 112, 268);
+  ctx.fillText(`담당: ${data.profName}  |  ${data.seatLabel || "앞자리"}`, 112, 268);
 
   // 엔딩 제목
   ctx.fillStyle = "#111827";
@@ -206,7 +240,7 @@ export function renderReportCardCanvas(data) {
   const stats = [
     ["총 뽑은 가닥", `${data.totalPulled}가닥`],
     ["버틴 시간", `${Number(data.elapsed).toFixed(1)}초`],
-    ["에타 수익", `₩${Number(data.cashEarned || 0).toLocaleString("ko-KR")}`],
+    ["누적 통장", `₩${Number(data.wallet ?? data.cashEarned ?? 0).toLocaleString("ko-KR")}`],
     ["내 최고 기록", `${data.bestStrands}가닥`],
   ];
   const cardW = (W - 244) / 2;

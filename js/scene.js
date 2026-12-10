@@ -1,6 +1,5 @@
-// 301호 강의실 3D 씬: 햇살 드는 교실 · 판서하는 교수님 · 컬 머리카락 · 고무줄 당기기 · 자바라 집게팔 · 카메라 리그
+// 301호 강의실 3D 씬: 햇살 드는 교실 · 판서하는 교수님 · 컬 머리카락 · 고무줄 당기기 · 얼굴 들이대기 · 카메라 리그
 import * as THREE from "../vendor/three.module.min.js";
-import { HAIR_GRADES } from "./constants.js";
 import {
   Chalkboard,
   makeBulletinTexture,
@@ -21,8 +20,8 @@ import {
 import {
   DeskKit,
   TaperedTube,
+  drawSpeechBubble,
   makeCurlGeometry,
-  makeGrabber,
   makeIpad,
   makeProfessor,
   makeSpeechSprite,
@@ -51,7 +50,6 @@ const IS_TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coars
 // 배치 상수
 const PROF_POS = new THREE.Vector3(0, 0.12, -4.65);
 const FRONT_DESK = new THREE.Vector3(0, 0, -3.1);
-const BACK_DESK = new THREE.Vector3(1.65, 0, 2.6);
 const SUN_DIR = new THREE.Vector3(1.0, -0.72, -0.32).normalize();
 const DESK_TOP_Y = 0.79;
 
@@ -104,24 +102,15 @@ export class ClassroomScene {
       zoom: 0, // 장력 줌 (도)
       lean: 0,
       leanTarget: 0,
-      hide: 0,
-      scope: 0,
       snap: true,
     };
-    this.aim = {
-      target: new THREE.Vector2(0, 0),
-      cur: new THREE.Vector2(0, 0),
-      vel: new THREE.Vector2(0, 0),
-      world: new THREE.Vector3(),
-    };
     this.seat = null;
-    this.telescopeOn = false;
-    this.hiding = false;
-    this.hoverSeat = null;
-    this.locked = null;
     this.hoverStrand = null;
-    this.ipadHover = false;
-    this.ipadPulse = 0;
+    this.lungeCam = 0;
+    this.clockKick = 0;
+    this.profSpeechTimer = 0;
+    this.pullHeadTilt = { x: 0, z: 0 };
+    this._pulledCount = 0;
 
     this.tex = {
       floor: makeFloorTexture(),
@@ -147,7 +136,6 @@ export class ClassroomScene {
     this._buildProfessor();
     this._buildPullRig();
     this._buildIpad();
-    this._buildGrabber();
     this._buildCinematicProps();
     this._mergeStaticScene();
 
@@ -618,13 +606,11 @@ export class ClassroomScene {
     for (const z of zs) {
       for (const x of xs) {
         const isFront = x === FRONT_DESK.x && z === FRONT_DESK.z;
-        const isBack = x === BACK_DESK.x && z === BACK_DESK.z;
         const desk = this.deskKit.make({ seatColor: si, books: 1 + (si % 2), rand: rng });
         desk.position.set(x, 0, z);
         this.scene.add(desk);
         blob(x, z + 0.25, 1.5, 1.4);
         if (isFront) this.frontDesk = desk;
-        else if (isBack) this.backDesk = desk;
         else if (!empty.has(`${x},${z}`)) {
           const st = makeStudent({
             shirt: shirts[si % shirts.length],
@@ -642,49 +628,6 @@ export class ClassroomScene {
         si++;
       }
     }
-
-    // 자리 선택 하이라이트 (발광 상판 + 바닥 링 + 히트박스)
-    this.seatFx = {};
-    this.seatHits = [];
-    for (const [key, desk, color] of [
-      ["front", this.frontDesk, 0xff9a3c],
-      ["back", this.backDesk, 0x3cc8ff],
-    ]) {
-      const glow = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 0.07, 0.7),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
-      );
-      glow.position.y = 0.77;
-      desk.add(glow);
-      const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.92, 48), ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(0, 0.012, 0.25);
-      desk.add(ring);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.78, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0, depthWrite: false, toneMapped: false }));
-      disc.rotation.x = -Math.PI / 2;
-      disc.position.set(0, 0.01, 0.25);
-      desk.add(disc);
-      const hit = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.6, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.position.set(0, 0.8, 0.25);
-      hit.userData.seat = key;
-      desk.add(hit);
-      this.seatHits.push(hit);
-      this.seatFx[key] = { glow, ring, ringMat, disc, on: 0, hover: 0 };
-    }
-    // 뒷자리 책상 위 망원경 소품
-    const scope = new THREE.Group();
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 0.42, 12), toyMat(0x2c6aa0, { flatShading: false, roughness: 0.35 }));
-    tube.rotation.x = Math.PI / 2;
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.03, 14), new THREE.MeshStandardMaterial({ color: 0x9fd8ff, metalness: 0.5, roughness: 0.05 }));
-    lens.rotation.x = Math.PI / 2;
-    lens.position.z = -0.22;
-    scope.add(tube, lens);
-    scope.position.set(-0.3, 0.86, 0.05);
-    scope.rotation.y = 0.5;
-    shadowAll(scope);
-    this.backDesk.add(scope);
-    this.scopeProp = scope;
   }
 
   // ------------------------------------------------------------------ 교수님
@@ -755,10 +698,10 @@ export class ClassroomScene {
     }
     const total = 50 + profCfg.goldCount + profCfg.pinCount;
 
-    // 뒤통수·정수리 구면 캡에 피보나치 분포
-    const axis = new THREE.Vector3(0, 0.78, 0.63).normalize();
+    // 뒤통수·정수리 구면 캡에 피보나치 분포 (100% 앞자리에서 도달 가능한 64도 캡)
+    const axis = new THREE.Vector3(0, 0.52, 0.85).normalize();
     const qAxis = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
-    const capCos = Math.cos(THREE.MathUtils.degToRad(74));
+    const capCos = Math.cos(THREE.MathUtils.degToRad(64));
     const dirs = [];
     const golden = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < total; i++) {
@@ -769,7 +712,7 @@ export class ClassroomScene {
     }
     const gradeOf = new Array(total).fill(null);
     // 금색 = 앞자리에서 잘 보이는 상단 뒤통수 정수리 (겹치지 않게 분리 배치)
-    const goldCand = dirs.map((d, i) => i).filter((i) => dirs[i].y > 0.55 && dirs[i].z > 0.25);
+    const goldCand = dirs.map((d, i) => i).filter((i) => dirs[i].y > 0.52 && dirs[i].z > 0.22);
     const goldPool = (goldCand.length >= profCfg.goldCount ? goldCand : dirs.map((d, i) => i)).sort(
       (a, b) => dirs[b].y * 0.72 + dirs[b].z * 0.68 - (dirs[a].y * 0.72 + dirs[a].z * 0.68)
     );
@@ -791,7 +734,7 @@ export class ClassroomScene {
     const rest = dirs.map((d, i) => i).filter((i) => gradeOf[i] === null);
     // 실핀은 뒤통수 중단에서 황금 가닥과 겹치지 않는 위치에 배치
     const pinPref = rest.filter(
-      (i) => dirs[i].z > 0.35 && dirs[i].y > 0.15 && dirs[i].y < 0.78 && goldIndices.every((g) => dirs[i].dot(dirs[g]) < 0.88)
+      (i) => dirs[i].z > 0.45 && dirs[i].y > 0.08 && dirs[i].y < 0.72 && goldIndices.every((g) => dirs[i].dot(dirs[g]) < 0.88)
     );
     const pinPool = pinPref.length >= profCfg.pinCount ? pinPref : rest;
     const pinIndices = [];
@@ -999,6 +942,13 @@ export class ClassroomScene {
     return p.tension;
   }
 
+  _strandEffLen(s) {
+    if (!s) return this.pull.len;
+    if (s.grade === "pin") return 0.345;
+    if (s.grade === "gold") return 0.34;
+    return this._pulledCount >= 25 ? 0.31 : this.pull.len;
+  }
+
   _pullTargetFromScreen() {
     const p = this.pull;
     if (p.sx == null) return;
@@ -1007,7 +957,7 @@ export class ClassroomScene {
     _plane.setFromNormalAndCoplanarPoint(_v1.negate(), p.root);
     if (this.raycaster.ray.intersectPlane(_plane, _v2)) {
       _v3.subVectors(_v2, p.root);
-      const effLen = p.strand?.grade === "pin" ? p.len * 1.28 : p.len;
+      const effLen = this._strandEffLen(p.strand);
       const maxL = effLen * 1.35 + 0.07;
       if (_v3.length() > maxL) _v3.setLength(maxL);
       p.target.copy(p.root).add(_v3);
@@ -1017,6 +967,7 @@ export class ClassroomScene {
   releasePull() {
     const p = this.pull;
     if (!p.active) return;
+    this.profAnim.headJerk = Math.min(1.2, this.profAnim.headJerk + 0.55 + p.tension * 0.45);
     p.releasing = true;
     p.releaseT = 0;
     p.target.copy(p.rest);
@@ -1027,8 +978,11 @@ export class ClassroomScene {
   popPull() {
     const p = this.pull;
     const s = p.strand;
+    const prevT = p.tension;
+    this.profAnim.headJerk = Math.min(1.2, this.profAnim.headJerk + 0.55 + prevT * 0.45);
     p.active = false;
     p.releasing = false;
+    p.releaseT = 0;
     this.pullMesh.visible = false;
     this.hand.visible = false;
     this.rig.leanTarget = 0;
@@ -1051,6 +1005,7 @@ export class ClassroomScene {
     }
     p.active = false;
     p.releasing = false;
+    p.releaseT = 0;
     p.strand = null;
     p.tension = 0;
     this.pullMesh.visible = false;
@@ -1060,7 +1015,11 @@ export class ClassroomScene {
 
   _updatePull(dt) {
     const p = this.pull;
-    if (!p.active) return;
+    if (!p.active) {
+      this.pullHeadTilt.x = damp(this.pullHeadTilt.x, 0, 14, dt);
+      this.pullHeadTilt.z = damp(this.pullHeadTilt.z, 0, 14, dt);
+      return;
+    }
     const s = p.strand;
     this.strandRootWorld(s, p.root);
     p.nWorld.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
@@ -1081,15 +1040,26 @@ export class ClassroomScene {
 
     _v2.subVectors(p.tip, p.root);
     const dist = _v2.length();
-    const effLen = s.grade === "pin" ? p.len * 1.28 : p.len;
+    const effLen = this._strandEffLen(s);
     let t = clamp((dist - 0.07) / effLen, 0, 1.2);
     // 머리 속으로 깊게 미는 방향만 덜 늘어난다
     if (_v2.dot(p.nWorld) < -0.6 * dist) t *= 0.6;
     p.tension = p.releasing ? 0 : Math.min(1, t);
 
+    // 촉각 머리 당김: 당기는 방향·장력에 비례해 교수님 머리가 살짝 기울어짐
+    if (!p.releasing && p.tension > 0.02) {
+      const tx = clamp(-_v2.y * 0.85 * p.tension, -0.24, 0.24);
+      const tz = clamp(-_v2.x * 0.85 * p.tension, -0.26, 0.26);
+      this.pullHeadTilt.x = damp(this.pullHeadTilt.x, tx, 16, dt);
+      this.pullHeadTilt.z = damp(this.pullHeadTilt.z, tz, 16, dt);
+    } else {
+      this.pullHeadTilt.x = damp(this.pullHeadTilt.x, 0, 16, dt);
+      this.pullHeadTilt.z = damp(this.pullHeadTilt.z, 0, 16, dt);
+    }
+
     if (p.releasing) {
       p.releaseT += dt;
-      if (p.releaseT > 0.45 || (p.releaseT > 0.25 && p.tipVel.lengthSq() < 0.02)) {
+      if (p.releaseT > 0.34 || (p.releaseT > 0.24 && p.tipVel.lengthSq() < 0.04)) {
         this.cancelPullImmediate();
         return;
       }
@@ -1123,10 +1093,12 @@ export class ClassroomScene {
       this.prof.hairpiece.position.set(0, lift * 0.055, 0);
       this.prof.hairpiece.rotation.set(0, 0, Math.sin(this.clock * 48) * 0.09 * lift);
     }
-    // 손 = 끝을 집은 위치 (카메라 쪽으로 살짝)
+    // 손 = 끝을 집은 위치 (회수 중에는 책상 아래로 내려감)
     this.hand.position.copy(p.tip);
     this.camera.getWorldDirection(_v3);
-    this.hand.position.addScaledVector(_v3, -0.02);
+    const retractFrac = p.releasing ? clamp(p.releaseT / 0.24, 0, 1) : 0;
+    this.hand.position.addScaledVector(_v3, -0.02 - retractFrac * 0.14);
+    this.hand.position.y -= retractFrac * 0.28;
     this.hand.quaternion.copy(this.camera.quaternion);
     this.tweezers.visible = !!this._hasTweezers;
   }
@@ -1189,7 +1161,7 @@ export class ClassroomScene {
     this.badgeTex.needsUpdate = true;
   }
 
-  // 카메라 기준 우하단에 아이패드를 놓는다 (16:9·3:4·9:16 모두 잘리지 않게)
+  // 카메라 기준 우하단에 장식용 아이패드를 납작하게 놓는다 (수업 중 클릭 비활성)
   _placeIpad() {
     if (!this.seat) return;
     const cam = this._tmpCam || (this._tmpCam = new THREE.PerspectiveCamera());
@@ -1200,27 +1172,24 @@ export class ClassroomScene {
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     const aspect = this.camera.aspect;
-    const nx = aspect < 0.7 ? 0.38 : aspect < 1.1 ? 0.46 : 0.54;
-    const ny = aspect < 0.8 ? -0.60 : -0.54;
+    const nx = aspect < 0.7 ? 0.42 : aspect < 1.1 ? 0.50 : 0.58;
+    const ny = aspect < 0.8 ? -0.66 : -0.62;
     const d = 0.98;
     _v1.set(nx, ny, 0.5).unproject(cam).sub(cam.position).normalize();
     const pos = _v2.copy(cam.position).addScaledVector(_v1, d);
     const g = this.ipad.group;
     g.position.copy(pos);
-    // 수평으로는 카메라를 보고, 화면은 시선 각도만큼 세운다
     const dx = cam.position.x - pos.x;
     const dz = cam.position.z - pos.z;
     g.rotation.set(0, Math.atan2(dx, dz), 0);
     const elev = Math.atan2(cam.position.y - pos.y, Math.hypot(dx, dz));
-    this.ipad.tilt.rotation.x = -elev - 0.12;
+    this.ipad.tilt.rotation.x = -elev - 0.35;
     this.ipad.tilt.position.y = 0;
-    // 화면 크기: 화면 높이의 약 32% (세로 화면은 폭 기준)
     const vfovRad = THREE.MathUtils.degToRad(cam.fov);
     const worldH = 2 * d * Math.tan(vfovRad / 2);
-    const wantW = aspect < 1 ? worldH * aspect * 0.36 : worldH * 0.34;
-    const s = clamp(wantW / 0.4, 0.3, 1.4);
+    const wantW = aspect < 1 ? worldH * aspect * 0.24 : worldH * 0.24;
+    const s = clamp(wantW / 0.4, 0.26, 1.1);
     g.scale.setScalar(s);
-    // 독서대 다리를 책상 높이까지
     const legLen = Math.max(0.05, (pos.y - DESK_TOP_Y) / s - 0.16);
     for (const c of this.ipadStand.children) {
       if (c.geometry && c.geometry.parameters && c.geometry.parameters.height === 1) {
@@ -1238,229 +1207,39 @@ export class ClassroomScene {
     ctx.fillStyle = "#f4f5f7";
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = warnStage === "watch" || warnStage === "alert" ? "#c81e1e" : "#e5352b";
-    ctx.fillRect(0, 0, W, 70);
+    ctx.fillRect(0, 0, W, 72);
     ctx.fillStyle = "#ffffff";
     ctx.font = `900 34px ${FONT}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText("에타", 26, 38);
     ctx.font = `700 22px ${FONT}`;
-    ctx.fillText("301호 암시장", 112, 40);
-    // 시세 + 스파크라인
-    ctx.fillStyle = "#111827";
-    ctx.font = `800 26px ${FONT}`;
-    ctx.fillText("일반 1가닥", 26, 112);
-    ctx.font = `700 64px "Teko", ${FONT}`;
-    ctx.fillStyle = summary.trendUp ? "#e5352b" : "#2563eb";
-    ctx.fillText(`₩${(summary.normalPrice / 1000).toFixed(1)}k`, 24, 170);
-    const hist = summary.history || [];
-    if (hist.length > 1) {
-      const min = Math.min(...hist);
-      const max = Math.max(...hist);
-      const span = Math.max(1, max - min);
-      ctx.strokeStyle = summary.trendUp ? "#e5352b" : "#2563eb";
-      ctx.lineWidth = 5;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      hist.forEach((v, i) => {
-        const x = 270 + (i / (hist.length - 1)) * 210;
-        const y = 175 - ((v - min) / span) * 70;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-    }
-    // 최신 글
+    ctx.fillText("301호 수업 중 · 방해 금지", 112, 40);
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(18, 214, W - 36, 136);
+    ctx.fillRect(20, 96, W - 40, 250);
     ctx.fillStyle = "#6b7280";
-    ctx.font = `700 20px ${FONT}`;
-    ctx.fillText("익명 · 방금", 36, 244);
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText("익명 · 수업 끝나면 정산", 38, 134);
     ctx.fillStyle = "#111827";
-    ctx.font = `800 25px ${FONT}`;
-    const post = String(summary.topPost || "");
+    ctx.font = `800 28px ${FONT}`;
+    const post = String(summary.topPost || "수업 끝난 뒤 에타에서 만나요");
     const lines = [];
     let cur = "";
     for (const ch of post) {
-      if (ctx.measureText(cur + ch).width > W - 80) {
+      if (ctx.measureText(cur + ch).width > W - 86) {
         lines.push(cur);
         cur = ch;
-        if (lines.length === 2) break;
+        if (lines.length === 3) break;
       } else cur += ch;
     }
-    if (lines.length < 2 && cur) lines.push(cur);
-    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, 36, 284 + i * 34));
+    if (lines.length < 3 && cur) lines.push(cur);
+    lines.slice(0, 3).forEach((l, i) => ctx.fillText(l, 38, 186 + i * 44));
     this.ipad.tex.needsUpdate = true;
-    this._drawBadge(summary.unread || 0);
+    this._drawBadge(0);
   }
 
-  hitTestIpad(clientX, clientY) {
-    if (!this.ipad.group.visible) return false;
-    this._rayFromClient(clientX, clientY);
-    return this.raycaster.intersectObject(this.ipad.hit, false).length > 0;
-  }
-
-  // ------------------------------------------------------------------ 집게팔 (뒷자리)
-  _buildGrabber() {
-    this.grab = makeGrabber(11);
-    this.scene.add(this.grab.group);
-    this.grabState = {
-      active: false,
-      phase: "idle", // extend | grab | retract
-      t: 0,
-      strand: null,
-      target: new THREE.Vector3(),
-      origin: new THREE.Vector3(),
-      tip: new THREE.Vector3(),
-      jaw: 0.6,
-      onContact: null,
-      carried: null,
-      miss: false,
-    };
-    this._bar = new THREE.Object3D();
-  }
-
-  get grabberActive() {
-    return this.grabState.active;
-  }
-
-  launchGrabber(strand, aimPoint, onContact) {
-    const g = this.grabState;
-    if (g.active) return false;
-    g.active = true;
-    g.phase = "extend";
-    g.t = 0;
-    g.strand = strand;
-    g.miss = !strand;
-    g.onContact = onContact;
-    g.jaw = 0.65;
-    if (strand) this.strandRootWorld(strand, g.target);
-    else g.target.copy(aimPoint);
-    this._grabOrigin(g.origin);
-    g.tip.copy(g.origin);
-    this.grab.group.visible = true;
-    this.shake.add(0.12);
-    return true;
-  }
-
-  abortGrabber() {
-    const g = this.grabState;
-    if (!g.active) return;
-    g.active = false;
-    g.phase = "idle";
-    this.grab.group.visible = false;
-    if (g.carried) {
-      g.carried.visible = false;
-      g.carried = null;
-    }
-  }
-
-  _grabOrigin(out) {
-    // 카메라 기준 오른쪽 아래 (책상 위에서 쏜다)
-    const cam = this.camera;
-    cam.getWorldDirection(_v1);
-    _v2.crossVectors(_v1, _up).normalize();
-    out.copy(this.rig.basePos).addScaledVector(_v2, 0.32).addScaledVector(_up, -0.3).addScaledVector(_v1, 0.25);
-    return out;
-  }
-
-  _updateGrabber(dt) {
-    const g = this.grabState;
-    if (!g.active) return;
-    g.t += dt;
-    if (g.strand && !g.strand.pulled) this.strandRootWorld(g.strand, g.target);
-    let frac;
-    const EXT = 0.42;
-    const RET = 0.5;
-    if (g.phase === "extend") {
-      const k = Math.min(1, g.t / EXT);
-      frac = easeOutBack(k);
-      if (k >= 1) {
-        g.phase = "grab";
-        g.t = 0;
-        g.jaw = 0.04;
-        if (g.onContact) g.onContact(g.strand);
-      }
-    } else if (g.phase === "grab") {
-      frac = 1 + Math.sin(g.t * 40) * 0.01 * (1 - g.t / 0.12);
-      if (g.t >= 0.12) {
-        g.phase = "retract";
-        g.t = 0;
-      }
-    } else {
-      const k = Math.min(1, g.t / RET);
-      frac = 1 - easeInOutCubic(k);
-      if (k >= 1) {
-        g.active = false;
-        g.phase = "idle";
-        this.grab.group.visible = false;
-        if (g.carried) {
-          g.carried.visible = false;
-          g.carried = null;
-        }
-        return;
-      }
-    }
-    if (g.phase === "extend") g.jaw = 0.65 - Math.max(0, (g.t / EXT - 0.8) * 1.5);
-    this._grabOrigin(g.origin);
-    g.tip.lerpVectors(g.origin, g.target, Math.max(0.02, frac));
-    this._layoutGrabber(g.origin, g.tip, g.jaw, frac);
-    if (g.carried) {
-      g.carried.position.copy(this.grab.claw.position);
-      g.carried.rotation.z += dt * 6;
-    }
-  }
-
-  _layoutGrabber(O, T, jaw, frac) {
-    const G = this.grab;
-    const N = G.links;
-    const dir = _v1.subVectors(T, O);
-    const L = Math.max(0.05, dir.length());
-    dir.normalize();
-    const side = _v2.crossVectors(dir, _up);
-    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
-    side.normalize();
-    const B = 0.78;
-    const seg = L / N;
-    const cosT = Math.min(0.999, seg / B);
-    const w = B * Math.sqrt(1 - cosT * cosT);
-    const sagAmp = 0.12 * (1 - Math.min(1, frac)) + 0.03;
-    const obj = this._bar;
-    let pinIdx = 0;
-    for (let i = 0; i < N; i++) {
-      const c = _v3.copy(O).addScaledVector(dir, seg * (i + 0.5));
-      c.y -= sagAmp * Math.sin(Math.PI * ((i + 0.5) / N)) + Math.sin(this.clock * 9 + i) * 0.004;
-      for (const [mesh, sgn] of [
-        [G.barsA, 1],
-        [G.barsB, -1],
-      ]) {
-        obj.position.copy(c);
-        const end = _plane.normal.copy(dir).multiplyScalar(seg / 2).addScaledVector(side, (sgn * w) / 2);
-        obj.lookAt(_ndcV3(c, end));
-        obj.scale.set(1, 1, B);
-        obj.updateMatrix();
-        mesh.setMatrixAt(i, obj.matrix);
-      }
-      // 가운데 핀 + 양끝 핀
-      for (const off of [0, -1, 1]) {
-        obj.position.copy(c);
-        if (off !== 0) obj.position.addScaledVector(dir, seg / 2).addScaledVector(side, (off * w) / 2);
-        obj.rotation.set(0, 0, 0);
-        obj.scale.set(1, 1, 1);
-        obj.updateMatrix();
-        if (pinIdx < G.pins.count) G.pins.setMatrixAt(pinIdx++, obj.matrix);
-      }
-    }
-    G.barsA.instanceMatrix.needsUpdate = true;
-    G.barsB.instanceMatrix.needsUpdate = true;
-    G.pins.instanceMatrix.needsUpdate = true;
-    // 집게발
-    G.claw.position.copy(T);
-    G.claw.lookAt(_v3.copy(T).add(dir));
-    G.claw.rotateY(Math.PI);
-    for (const j of G.jaws) j.pivot.rotation.y = j.side * Math.max(0.02, jaw);
-    G.handle.position.copy(O);
-    G.handle.lookAt(T);
+  hitTestIpad() {
+    return false;
   }
 
   // ------------------------------------------------------------------ 연출 소품
@@ -1471,7 +1250,7 @@ export class ClassroomScene {
     this.scapeBubble = makeSpeechSprite("저 아닌데요?!", { bg: "#ffffff", fg: "#e11d48" });
     this.scapeBubble.visible = false;
     this.scene.add(this.scapeBubble);
-    this.profBubble = makeSpeechSprite("…보았군.", { bg: "#1f2937", fg: "#ffffff" });
+    this.profBubble = makeSpeechSprite("…보았군.", { bg: "#ffffff", fg: "#14161c" });
     this.profBubble.visible = false;
     this.scene.add(this.profBubble);
     // 날아오는 가닥 풀
@@ -1485,16 +1264,28 @@ export class ClassroomScene {
     }
   }
 
+  showProfSpeech(text, { bg = "#ffffff", fg = "#14161c", dur = 1.6 } = {}) {
+    if (!this.profBubble) return;
+    const ud = this.profBubble.userData;
+    drawSpeechBubble(ud.canvas, text, { bg, fg });
+    ud.tex.needsUpdate = true;
+    ud.text = text;
+    this.profBubble.visible = true;
+    this.profSpeechTimer = dur;
+  }
+
+  hideProfSpeech() {
+    if (!this.profBubble) return;
+    this.profBubble.visible = false;
+    this.profSpeechTimer = 0;
+  }
+
   _mergeStaticScene() {
     // 움직이는 것들 표시
-    for (const o of [this.doorPivot, this.clockGroup, this.windowSash, this.scopeProp, this.prof.root, this.ipad.group, this.grab.group, this.hand, this.thrown.group]) {
+    for (const o of [this.doorPivot, this.clockGroup, this.windowSash, this.prof.root, this.ipad.group, this.hand, this.thrown.group]) {
       if (o) o.userData.dynamic = true;
     }
     for (const st of this.students) st.group.userData.dynamic = true;
-    for (const k of ["front", "back"]) {
-      const f = this.seatFx[k];
-      for (const o of [f.glow, f.ring, f.disc]) o.userData.dynamic = true;
-    }
     const roots = this.scene.children.filter((o) => !o.isLight && !o.isSprite && !o.isPoints && o !== this.dust);
     this.mergedCount = mergeStatic(roots, this.scene);
   }
@@ -1507,6 +1298,7 @@ export class ClassroomScene {
     P.tieMat.color.setHex(profCfg.tieColor);
     P.root.position.copy(PROF_POS);
     P.root.rotation.set(0, 0, 0);
+    P.torso.rotation.set(0, 0, 0);
     P.headPivot.rotation.set(0, 0, 0);
     P.head.scale.set(1, 1, 1);
     P.hairpiece.position.set(0, 0, 0);
@@ -1520,8 +1312,12 @@ export class ClassroomScene {
     for (const t of P.face.tears) t.visible = false;
     this.shineSprite.material.opacity = 0;
     this.profAnim = { yaw: 0, flinch: 0, squash: 1, headJerk: 0, writeT: 0, mood: 1 };
+    this.pullHeadTilt = { x: 0, z: 0 };
+    this.lungeCam = 0;
+    this.clockKick = 0;
+    this.clockGroup.rotation.z = 0;
+    this.clockGroup.scale.setScalar(1);
     this.cancelPullImmediate();
-    this.abortGrabber();
     this.particles.clear();
     this.popups.clear();
     for (const f of this.flyPool) {
@@ -1532,27 +1328,14 @@ export class ClassroomScene {
     this.cine = { mode: "none", t: 0 };
     this.thrown.group.visible = false;
     this.scapeBubble.visible = false;
-    this.profBubble.visible = false;
+    this.hideProfSpeech();
     if (this.windowSash) this.windowSash.rotation.y = 0;
     this.doorPivot.rotation.y = 0;
-    this.telescopeOn = false;
-    this.hiding = false;
-    this.locked = null;
     this.seat = null;
     this.ipad.group.visible = false;
-    this.rig.hide = 0;
-    this.rig.scope = 0;
     this.rig.lean = this.rig.leanTarget = 0;
-    this.aim.target.set(0, 0);
-    this.aim.cur.set(0, 0);
-    this.aim.vel.set(0, 0);
-    this.scopeProp.visible = true;
     this._rebuildHair(profCfg);
     this._setBoard(profCfg, 0);
-    for (const k of ["front", "back"]) {
-      const f = this.seatFx[k];
-      f.on = 0;
-    }
     this.setMode("title");
   }
 
@@ -1577,17 +1360,10 @@ export class ClassroomScene {
     this.board.draw(0);
   }
 
-  _seatSelectPose(aspect, posOut, lookOut) {
-    if (aspect < 0.6) {
-      posOut.set(1.3, 3.05, 5.3);
-      lookOut.set(1.08, 0.55, -0.85);
-    } else if (aspect < 1.2) {
-      posOut.set(1.05, 3.0, 5.28);
-      lookOut.set(0.76, 0.58, -1.0);
-    } else {
-      posOut.set(0.85, 2.75, 5.3);
-      lookOut.set(0.7, 0.58, -0.65);
-    }
+  _frontSeatPose(aspect, posOut, lookOut) {
+    const z = aspect < 0.8 ? -2.72 : aspect < 1.2 ? -2.62 : -2.5;
+    posOut.set(0.0, 1.55, z);
+    lookOut.set(0.0, 2.06, -4.6);
   }
 
   // ------------------------------------------------------------------ 카메라 모드
@@ -1599,12 +1375,6 @@ export class ClassroomScene {
       this.doorPivot.rotation.y = 0;
       this._titlePose(0);
       r.snap = true;
-    } else if (mode === "seat") {
-      if (this.cine.mode === "intro") this.cine = { mode: "none", t: 0 };
-      this._seatSelectPose(this.camera.aspect, r.basePos, r.baseLook);
-      for (const k of ["front", "back"]) this.seatFx[k].on = 1;
-    } else if (mode === "front" || mode === "back") {
-      for (const k of ["front", "back"]) this.seatFx[k].on = 0;
     }
   }
 
@@ -1630,53 +1400,13 @@ export class ClassroomScene {
     this.doorPivot.rotation.y = 0;
   }
 
-  sitAt(seat) {
-    this.seat = seat;
+  sitAt(seat = "front") {
+    this.seat = seat || "front";
     if (this.cine.mode === "intro") this.cine = { mode: "none", t: 0 };
-    this.setMode(seat);
-    const r = this.rig;
-    const a = this.camera.aspect;
-    if (seat === "front") {
-      const z = a < 0.8 ? -2.72 : a < 1.2 ? -2.62 : -2.5;
-      r.basePos.set(0.0, 1.55, z);
-      r.baseLook.set(0.0, 2.06, -4.6);
-    } else {
-      r.basePos.set(BACK_DESK.x, 1.47, BACK_DESK.z + 0.45);
-      r.baseLook.set(0.0, 1.95, -4.6);
-      this.scopeProp.visible = false;
-    }
+    this.setMode("front");
+    this._frontSeatPose(this.camera.aspect, this.rig.basePos, this.rig.baseLook);
     this.ipad.group.visible = true;
     this._placeIpad();
-  }
-
-  setTelescope(on) {
-    this.telescopeOn = !!on && this.seat === "back";
-    if (this.telescopeOn) {
-      this.aim.target.set(0, 0.05);
-    }
-  }
-
-  setHiding(h) {
-    this.hiding = !!h;
-    if (this.hiding) {
-      this.telescopeOn = false;
-      this.abortGrabber();
-    }
-  }
-
-  // 조준 (망원경): 상대 이동량(px) 또는 절대 좌표(-1..1)
-  aimBy(dxPx, dyPx) {
-    const s = 1 / Math.max(240, Math.min(window.innerWidth, window.innerHeight) * 0.5);
-    this.aim.target.x = clamp(this.aim.target.x + dxPx * s, -1, 1);
-    this.aim.target.y = clamp(this.aim.target.y - dyPx * s, -1, 1);
-  }
-
-  aimAbsolute(nx, ny) {
-    this.aim.target.set(clamp(nx, -1, 1), clamp(ny, -1, 1));
-  }
-
-  getAimWorld(out) {
-    return out.copy(this.aim.world);
   }
 
   // ------------------------------------------------------------------ 연출 (손맛)
@@ -1773,23 +1503,6 @@ export class ClassroomScene {
     }
   }
 
-  // 집게가 집은 가닥을 집게발에 매단다
-  carryStrand(s) {
-    const f = this.flyPool.find((x) => !x.alive) || this.flyPool[0];
-    f.alive = false;
-    f.mesh.geometry = s.mesh.geometry;
-    f.mesh.material = this.hairMats[s.grade];
-    f.mesh.visible = true;
-    f.mesh.scale.setScalar(2.2);
-    this.grabState.carried = f.mesh;
-  }
-
-  emitSweat(count = 2, tears = false) {
-    const p = this.prof.head.getWorldPosition(_v1);
-    _v1.y += 0.1;
-    this.particles.burst(_v1, { kind: "drop", count, color: tears ? 0x6fbaff : 0xbfe4ff, speed: 0.9, up: 1.1, gravity: 6, life: 0.6, size: 0.06 });
-  }
-
   emitChalk() {
     const h = this.prof.armR.hand.getWorldPosition(_v1);
     this.particles.burst(h, { kind: "dust", count: 2, color: 0xffffff, speed: 0.25, up: 0.1, gravity: -0.15, life: 0.9, size: 0.05, grow: 1.2 });
@@ -1797,13 +1510,11 @@ export class ClassroomScene {
 
   playCaught(type) {
     this.cancelPullImmediate();
-    this.abortGrabber();
-    this.telescopeOn = false;
     this.rig.mode = "cine";
     this.cine = { mode: type, t: 0 };
     if (type === "window_throw") {
       this.thrown.group.visible = true;
-      this.thrown.group.position.copy(this.rig.basePos).setY(0.2);
+      this.thrown.group.position.set(0, 0.2, FRONT_DESK.z);
       this.rig.basePos.set(1.8, 2.4, 1.6);
       this.rig.baseLook.set(-3.5, 2.0, -1.0);
     } else if (type === "cry_cancel") {
@@ -1813,9 +1524,9 @@ export class ClassroomScene {
       this.rig.basePos.set(0.0, 1.95, -2.7);
       this.rig.baseLook.set(0.0, 2.05, -4.6);
       this.setWigDetached(true);
-      this.profBubble.visible = true;
+      this.showProfSpeech("자네… 보았군.", { bg: "#1f2937", fg: "#ffffff", dur: 4.0 });
     } else if (type === "scapegoat") {
-      this.rig.mode = this.seat || "front";
+      this.rig.mode = "front";
       this.cine = { mode: "scapegoat", t: 0 };
       this.scapeBubble.visible = true;
     }
@@ -1868,18 +1579,13 @@ export class ClassroomScene {
     this.raycaster.setFromCamera(_ndc, this.camera);
   }
 
-  pickSeat(clientX, clientY) {
-    this._rayFromClient(clientX, clientY);
-    const hits = this.raycaster.intersectObjects(this.seatHits, false);
-    return hits.length ? hits[0].object.userData.seat : null;
-  }
-
   // 화면 투영 캐시 갱신 (매 프레임 1회)
   _projectStrands() {
     const w = this.viewW;
     const h = this.viewH;
     this.camera.getWorldPosition(_v3);
     this.prof.head.getWorldPosition(_v4);
+    const facingBoard = Math.abs(this.prof.root.rotation.y) < Math.PI * 0.48;
     for (const s of this.strands) {
       const sc = s.screen;
       if (s.pulled) {
@@ -1888,12 +1594,9 @@ export class ClassroomScene {
       }
       this.strandRootWorld(s, _v1);
       this.strandTipWorld(s, _v5);
-      // 정수리 황금 가닥처럼 실루엣 위로 솟아 보이는 가닥은 앞자리에서도 조준 가능
       _v2.copy(s.normal).transformDirection(this.prof.hairpiece.matrixWorld);
       const dotRoot = _v2.dot(_q2v(_v3, _v1));
-      const tipOut = _v6.subVectors(_v5, _v4).normalize();
-      const tipDot = tipOut.dot(_q2v(_v3, _v5));
-      const facing = dotRoot > -0.35 || (s.normal.y > 0.5 && dotRoot > -0.52 && tipDot > -0.18);
+      const facing = facingBoard ? dotRoot > -0.55 || s.normal.y > 0.45 : false;
       _v1.project(this.camera);
       sc.x = (_v1.x * 0.5 + 0.5) * w;
       sc.y = (-_v1.y * 0.5 + 0.5) * h;
@@ -2000,8 +1703,7 @@ export class ClassroomScene {
     this.camera.aspect = this.viewW / this.viewH;
     this.rig.fovBase = this._fovFor(this.camera.aspect);
     this.camera.updateProjectionMatrix();
-    if (this.rig.mode === "seat") this.setMode("seat");
-    if (this.seat && (this.rig.mode === "front" || this.rig.mode === "back")) this.sitAt(this.seat);
+    if (this.seat && this.rig.mode === "front") this.sitAt(this.seat);
   }
 
   // ------------------------------------------------------------------ HUD 앵커
@@ -2013,16 +1715,18 @@ export class ClassroomScene {
   getAnchors() {
     const out = {};
     out.frontSeat = this.projectToScreen(_v2.set(FRONT_DESK.x, 1.05, FRONT_DESK.z));
-    out.backSeat = this.projectToScreen(_v2.set(BACK_DESK.x, 1.05, BACK_DESK.z));
     out.ipad = this.ipad.group.visible ? this.projectToScreen(this.ipad.tilt.getWorldPosition(_v2)) : { x: 0, y: 0, visible: false };
     out.head = this.projectToScreen(this.prof.head.getWorldPosition(_v2));
     if (this.pull.active && this.pull.strand) out.pullRoot = this.projectToScreen(this.pull.root);
-    if (this.locked) out.lock = { x: this.locked.screen.x, y: this.locked.screen.y, tx: this.locked.screen.tx, ty: this.locked.screen.ty, grade: this.locked.grade };
     if (this.seat === "front" && this.hoverStrand && !this.hoverStrand.pulled && !this.pull.active && this.hoverStrand.screen.vis) {
       const sc = this.hoverStrand.screen;
       out.hover = { x: sc.x, y: sc.y, tx: sc.tx, ty: sc.ty, grade: this.hoverStrand.grade };
     }
     return out;
+  }
+
+  kickWallClock(strength = 0.7) {
+    this.clockKick = Math.max(this.clockKick, strength);
   }
 
   // ------------------------------------------------------------------ 메인 업데이트
@@ -2031,23 +1735,22 @@ export class ClassroomScene {
     this.clock += dt;
     this.tweens.update(dt);
     this._hasTweezers = st.hasTweezers;
+    this._pulledCount = st.pulledCount || 0;
 
     this._updateEnvironment(dt, st);
     this._updateProfessor(gdt, st);
     this._updateStudents(gdt);
-    this._updateSeatFx(dt);
     this._updateCinematic(dt, st);
     this._updateCamera(dt, st);
 
-    // 피킹/잠금은 최종 카메라 기준
+    // 피킹/말풍선은 최종 카메라 기준
     this.camera.updateMatrixWorld();
     this.prof.root.updateMatrixWorld(true);
     this._projectStrands();
     this._updateHair(dt, st);
     this._updatePull(dt);
-    this._updateGrabber(gdt);
-    this._updateLock();
     this._updateIpad(dt, st);
+    this._updateSpeechBubble(dt, st);
     this._updateFlyers(dt);
     this.particles.update(dt);
     this.popups.update(dt, this.camera, this.viewW, this.viewH);
@@ -2060,7 +1763,7 @@ export class ClassroomScene {
     this.skyTex.offset.x = (this.skyTex.offset.x + dt * 0.004) % 1;
     // 햇살 일렁임
     for (let i = 0; i < this.rays.length; i++) {
-      this.rays[i].material.opacity = 0.2 + 0.08 * Math.sin(this.clock * 0.6 + i * 1.3) + (this.telescopeOn ? -0.1 : 0);
+      this.rays[i].material.opacity = 0.2 + 0.08 * Math.sin(this.clock * 0.6 + i * 1.3);
     }
     // 먼지
     const pos = this.dust.geometry.attributes.position;
@@ -2078,7 +1781,7 @@ export class ClassroomScene {
 
     // 벽시계: 1초 = 1분 (09:00 → 10:15). 타이틀은 08:58에서 실시간
     let minutes;
-    if (st.phase === "TITLE" || st.phase === "INTRO_DOOR" || st.phase === "SEAT_SELECT") minutes = -2 + this.clock / 60;
+    if (st.phase === "TITLE" || st.phase === "INTRO_DOOR") minutes = -2 + this.clock / 60;
     else minutes = st.elapsed;
     const total = 9 * 60 + minutes;
     this.minHand.rotation.z = -((total % 60) / 60) * Math.PI * 2;
@@ -2086,11 +1789,20 @@ export class ClassroomScene {
     this.secHand.rotation.z = st.phase === "PLAYING" ? -(st.elapsed % 1) * Math.PI * 2 : -((this.clock % 60) / 60) * Math.PI * 2;
     if (st.isSpurt) {
       const p = 0.5 + 0.5 * Math.sin(this.clock * 9);
-      this.clockRimMat.color.setRGB(0.7 + 0.3 * p, 0.12, 0.1);
-      this.clockRimMat.emissive.setRGB(0.5 * p, 0.02, 0.0);
+      this.clockRimMat.color.setRGB(0.75 + 0.25 * p, 0.12, 0.1);
+      this.clockRimMat.emissive.setRGB(0.6 * p, 0.03, 0.0);
     } else {
       this.clockRimMat.color.setHex(0x2b3440);
       this.clockRimMat.emissive.setHex(0x000000);
+    }
+    this.clockKick = Math.max(0, this.clockKick - dt * 3.5);
+    const rem = Math.max(0, (st.duration || 75) - (st.elapsed || 0));
+    if (st.phase === "PLAYING" && rem <= 10.5 && rem > 0) {
+      this.clockGroup.rotation.z = Math.sin(this.clock * 22) * (0.04 + this.clockKick * 0.14);
+      this.clockGroup.scale.setScalar(1 + this.clockKick * 0.12);
+    } else {
+      this.clockGroup.rotation.z = damp(this.clockGroup.rotation.z, 0, 12, dt);
+      this.clockGroup.scale.setScalar(damp(this.clockGroup.scale.x, 1, 12, dt));
     }
   }
 
@@ -2098,8 +1810,9 @@ export class ClassroomScene {
     const P = this.prof;
     const A = this.profAnim;
     if (this.cine.mode !== "none" && this.cine.mode !== "intro" && this.cine.mode !== "scapegoat") return;
-    const ws = st.phase === "PLAYING" || st.phase === "WIG_QTE" ? st.warnStage : "writing";
+    const ws = st.phase === "PLAYING" || st.phase === "WIG_QTE" || (st.phase === "FINISH_BANNER" && st.finishVariant === "caught") ? st.warnStage : "writing";
     const spd = (st.prof?.writeSpeed || 1) * (st.isSpurt ? 1.35 : 1);
+    const isLunge = ws === "watch" && !!st.isLunge && !st.isFakeTurn && (st.phase === "PLAYING" || st.phase === "FINISH_BANNER");
     let targetYaw = 0;
     let headYaw = 0;
     const writing = ws === "writing" && this.cine.mode !== "scapegoat";
@@ -2112,7 +1825,10 @@ export class ClassroomScene {
       P.armL.shoulder.rotation.x = 0.35;
       P.armL.elbow.rotation.x = 1.1;
       P.torso.rotation.z = Math.sin(A.writeT * 2.4) * 0.03;
-      P.root.position.x = PROF_POS.x + Math.sin(A.writeT * 0.3) * 0.28;
+      P.torso.rotation.x = damp(P.torso.rotation.x, 0, 12, dt);
+      P.root.position.x = damp(P.root.position.x, PROF_POS.x + Math.sin(A.writeT * 0.3) * 0.28, 10, dt);
+      P.root.position.y = damp(P.root.position.y, PROF_POS.y, 12, dt);
+      P.root.position.z = damp(P.root.position.z, PROF_POS.z, 10, dt);
       headYaw = Math.sin(A.writeT * 1.3) * 0.12;
       // 판서 진행 → 칠판 글자
       this.boardReveal += dt * 0.045 * spd;
@@ -2121,31 +1837,50 @@ export class ClassroomScene {
       if (Math.floor(A.writeT * 6) !== Math.floor((A.writeT - dt * spd) * 6)) this.emitChalk();
     } else if (ws === "pre") {
       P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 1.7, 10, dt);
+      P.torso.rotation.x = damp(P.torso.rotation.x, 0, 12, dt);
+      P.root.position.y = damp(P.root.position.y, PROF_POS.y, 12, dt);
+      P.root.position.z = damp(P.root.position.z, PROF_POS.z, 12, dt);
     } else if (ws === "alert") {
       targetYaw = Math.sin(this.clock * 38) * 0.06;
       headYaw = 0.5;
       P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 0.6, 8, dt);
+      P.torso.rotation.x = damp(P.torso.rotation.x, 0, 12, dt);
+      P.root.position.y = damp(P.root.position.y, PROF_POS.y, 12, dt);
+      P.root.position.z = damp(P.root.position.z, PROF_POS.z, 12, dt);
     } else if (ws === "watch" || this.cine.mode === "scapegoat") {
       targetYaw = st.isFakeTurn ? Math.PI * 0.32 : Math.PI;
       if (this.cine.mode === "scapegoat") targetYaw = Math.PI * 0.85;
       P.armR.shoulder.rotation.x = damp(P.armR.shoulder.rotation.x, 0.25, 8, dt);
       P.armR.elbow.rotation.x = damp(P.armR.elbow.rotation.x, 0.5, 8, dt);
       P.armL.shoulder.rotation.x = damp(P.armL.shoulder.rotation.x, 0.3, 8, dt);
+      if (isLunge) {
+        P.root.position.z = damp(P.root.position.z, -3.15, 16, dt);
+        P.root.position.x = damp(P.root.position.x, 0.0, 12, dt);
+        P.root.position.y = damp(P.root.position.y, PROF_POS.y - 0.14, 14, dt);
+        P.torso.rotation.x = damp(P.torso.rotation.x, -0.18, 14, dt);
+        headYaw = Math.sin(this.clock * 5.2) * 0.28;
+      } else {
+        P.root.position.z = damp(P.root.position.z, PROF_POS.z, 12, dt);
+        P.root.position.y = damp(P.root.position.y, PROF_POS.y, 12, dt);
+        P.torso.rotation.x = damp(P.torso.rotation.x, 0, 12, dt);
+      }
     }
-    A.yaw = damp(A.yaw, targetYaw, ws === "watch" ? 14 : 9, dt);
+    this.profBlob.position.set(P.root.position.x, 0.126, P.root.position.z);
+    A.yaw = damp(A.yaw, targetYaw, ws === "watch" ? 16 : 9, dt);
     P.root.rotation.y = A.yaw;
     A.headJerk = Math.max(0, A.headJerk - dt * 5);
     P.headPivot.rotation.y = damp(P.headPivot.rotation.y, headYaw, 8, dt);
-    P.headPivot.rotation.x = -A.headJerk * 0.18 + Math.sin(this.clock * 2.1) * 0.02;
+    P.headPivot.rotation.x = -A.headJerk * 0.18 + this.pullHeadTilt.x + Math.sin(this.clock * 2.1) * 0.02;
+    P.headPivot.rotation.z = this.pullHeadTilt.z;
     // 경고 !
-    const showWarn = (ws === "alert" || (ws === "watch" && !st.isFakeTurn)) && st.phase === "PLAYING";
+    const showWarn = (ws === "alert" || (ws === "watch" && !st.isFakeTurn)) && (st.phase === "PLAYING" || (st.phase === "FINISH_BANNER" && st.finishVariant === "caught"));
     if (showWarn && !P.warnMark.visible) {
       P.warnMark.visible = true;
       P.warnMark.scale.setScalar(0.01);
       this.tweens.tween(0.25, (t) => P.warnMark.scale.setScalar(Math.max(0.01, t)), easeOutBack);
     } else if (!showWarn) P.warnMark.visible = false;
     if (P.warnMark.visible) {
-      P.warnMark.position.y = 2.55 + Math.sin(this.clock * 10) * 0.04;
+      P.warnMark.position.y = (isLunge ? 2.34 : 2.55) + Math.sin(this.clock * 10) * 0.04;
       P.warnMark.rotation.y = -A.yaw + Math.sin(this.clock * 6) * 0.3;
     }
     // 표정 (3D 얼굴)
@@ -2204,46 +1939,38 @@ export class ClassroomScene {
     }
   }
 
-  _updateLock() {
-    if (!(this.seat === "back" && this.telescopeOn && this.rig.scope > 0.8)) {
-      this.locked = null;
-      return;
-    }
-    const cx = this.viewW / 2;
-    const cy = this.viewH / 2;
-    const r = Math.min(this.viewW, this.viewH) * 0.075;
-    this.locked = this.pickStrandScreen(cx, cy, r);
-  }
-
   _updateIpad(dt, st) {
     const g = this.ipad.group;
     if (!g.visible) return;
-    const playing = st.phase === "PLAYING";
-    const unread = st.ipadUnread || 0;
-    this.ipadPulse += dt;
-    const pulse = 0.5 + 0.5 * Math.sin(this.ipadPulse * 5);
-    const base = unread > 0 ? 0.35 + 0.45 * pulse : 0.12 + 0.1 * pulse;
-    this.ipad.glowMat.opacity = playing && !this.telescopeOn && !this.hiding ? base + (this.ipadHover ? 0.3 : 0) : 0;
-    const k = this.ipadHover ? 1.06 : 1 + (unread > 0 ? 0.02 * pulse : 0);
-    this.ipad.tilt.scale.setScalar(damp(this.ipad.tilt.scale.x, k, 14, dt));
-    this.badge.visible = unread > 0;
-    if (this.badge.visible) this.badge.scale.setScalar(0.085 + 0.012 * pulse);
-    g.visible = !(this.seat === "back" && this.rig.scope > 0.5);
+    this.ipad.glowMat.opacity = 0;
+    this.badge.visible = false;
   }
 
-  _updateSeatFx(dt) {
-    for (const k of ["front", "back"]) {
-      const f = this.seatFx[k];
-      const target = this.rig.mode === "seat" ? 1 : 0;
-      f.on = damp(f.on, target, 6, dt);
-      f.hover = damp(f.hover, this.hoverSeat === k ? 1 : 0, 12, dt);
-      const p = 0.5 + 0.5 * Math.sin(this.clock * 4 + (k === "back" ? 1.5 : 0));
-      f.glow.material.opacity = f.on * (0.25 + 0.25 * p + 0.35 * f.hover);
-      f.ringMat.opacity = f.on * (0.55 + 0.35 * f.hover);
-      f.disc.material.opacity = f.on * (0.1 + 0.15 * f.hover);
-      const sc = 1 + 0.06 * Math.sin(this.clock * 3) + f.hover * 0.12;
-      f.ring.scale.set(sc, sc, 1);
+  _updateSpeechBubble(dt, st) {
+    const sp = this.profBubble;
+    if (!sp) return;
+    if (this.cine.mode === "wig_suspend") {
+      sp.visible = true;
+    } else if (sp.visible) {
+      this.profSpeechTimer -= dt;
+      if (this.profSpeechTimer <= 0) {
+        sp.visible = false;
+        return;
+      }
     }
+    if (!sp.visible) return;
+    const isLunge = st.warnStage === "watch" && !!st.isLunge && !st.isFakeTurn && st.phase === "PLAYING";
+    this.prof.head.getWorldPosition(_v1);
+    _v1.project(this.camera);
+    const nx = isLunge ? clamp(_v1.x, -0.22, 0.22) : clamp(_v1.x + 0.22, -0.34, 0.34);
+    const ny = isLunge ? clamp(_v1.y - 0.52, -0.58, -0.38) : clamp(_v1.y + 0.36, -0.32, 0.56);
+    const dist = 1.65;
+    _v2.set(nx, ny, 0.5).unproject(this.camera).sub(this.camera.position).normalize();
+    sp.position.copy(this.camera.position).addScaledVector(_v2, dist);
+    const worldH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const worldW = worldH * this.camera.aspect;
+    const bw = Math.min(1.42, worldW * 0.72);
+    sp.scale.set(bw, bw * 0.25, 1);
   }
 
   _updateStudents(dt) {
@@ -2273,16 +2000,16 @@ export class ClassroomScene {
     const P = this.prof;
     const r = this.rig;
     if (c.mode === "intro") {
-      // 0~0.85s 문 열림 + 다가감, 0.85~1.7s 교실 안으로
-      const t1 = clamp(c.t / 0.85, 0, 1);
+      // 0~0.55s 문 열림 + 교실 진입, 0.55~1.35s 앞자리로 부드럽게 직진 착석
+      const t1 = clamp(c.t / 0.55, 0, 1);
       this.doorPivot.rotation.y = -easeOutCubic(t1) * 1.75;
-      if (c.t < 0.85) {
-        r.basePos.set(2.1, 1.62, 8.6 - easeInOutCubic(t1) * 2.2);
+      if (c.t < 0.55) {
+        r.basePos.set(2.1, 1.62, 8.6 - easeInOutCubic(t1) * 2.4);
         r.baseLook.set(2.1, 1.45, 5.0);
       } else {
-        const t2 = easeInOutCubic(clamp((c.t - 0.85) / 0.85, 0, 1));
-        this._seatSelectPose(this.camera.aspect, _v1, _v2);
-        r.basePos.set(lerp(2.1, _v1.x, t2), lerp(1.62, _v1.y, t2), lerp(6.4, _v1.z, t2));
+        const t2 = easeInOutCubic(clamp((c.t - 0.55) / 0.80, 0, 1));
+        this._frontSeatPose(this.camera.aspect, _v1, _v2);
+        r.basePos.set(lerp(2.1, _v1.x, t2), lerp(1.62, _v1.y, t2), lerp(6.2, _v1.z, t2));
         r.baseLook.set(lerp(2.1, _v2.x, t2), lerp(1.45, _v2.y, t2), lerp(5.0, _v2.z, t2));
       }
       return;
@@ -2293,7 +2020,7 @@ export class ClassroomScene {
       P.armR.shoulder.rotation.x = 2.6 * Math.min(1, c.t * 3);
       if (this.windowSash) this.windowSash.rotation.y = Math.min(1.4, c.t * 4);
       const g = this.thrown.group;
-      const start = _v1.set(this.seat === "back" ? BACK_DESK.x : 0, 1.2, this.seat === "back" ? BACK_DESK.z : FRONT_DESK.z);
+      const start = _v1.set(0, 1.2, FRONT_DESK.z);
       g.position.set(lerp(start.x, -9, p), start.y + Math.sin(p * Math.PI) * 2.0 + p * 1.6, lerp(start.z, -0.6, p));
       g.rotation.x += dt * 9;
       g.rotation.z += dt * 12;
@@ -2314,7 +2041,6 @@ export class ClassroomScene {
       P.root.rotation.y = damp(P.root.rotation.y, Math.PI, 12, dt);
       this.shineSprite.material.opacity = 0.8 + 0.2 * Math.sin(this.clock * 12);
       this.shineSprite.scale.setScalar(0.45 + 0.1 * Math.sin(this.clock * 8));
-      this.profBubble.position.copy(P.head.getWorldPosition(_v1)).add(_v2.set(0.55, 0.35, 0.2));
     } else if (c.mode === "scapegoat") {
       if (this.scapegoat) {
         this.scapeBubble.position.copy(this.scapegoat.headPivot.getWorldPosition(_v1)).add(_v2.set(0, 0.55, 0));
@@ -2331,45 +2057,26 @@ export class ClassroomScene {
     const r = this.rig;
     if (r.mode === "title") this._titlePose(this.clock);
 
-    // 기준 자세 → 모드별 추가
+    const isLunge = (st.phase === "PLAYING" || (st.phase === "FINISH_BANNER" && st.finishVariant === "caught")) && st.warnStage === "watch" && !!st.isLunge && !st.isFakeTurn;
+    this.lungeCam = damp(this.lungeCam, isLunge ? 1 : 0, isLunge ? 16 : 11, dt);
+
+    // 기준 자세 → 앞자리 추가
     const pos = _v1.copy(r.basePos);
     const look = _v2.copy(r.baseLook);
     r.lean = damp(r.lean, r.leanTarget, r.leanTarget > r.lean ? 7 : 12, dt);
-    r.hide = damp(r.hide, this.hiding ? 1 : 0, 14, dt);
-    r.scope = damp(r.scope, this.telescopeOn ? 1 : 0, 10, dt);
 
     if (r.mode === "front") {
-      // 당길 때 몸을 앞으로 숙임, 놓으면 원위치
       const pullT = this.pull.active && !this.pull.releasing ? this.pull.tension : 0;
       _v3.subVectors(look, pos).normalize();
-      pos.addScaledVector(_v3, r.lean * 0.34 + pullT * 0.1);
-      pos.y += r.lean * 0.06;
-      const breathe = Math.sin(this.clock * 1.6) * 0.006;
-      pos.y += breathe;
-    } else if (r.mode === "back") {
-      // 망원경 조준 (관성 + 손떨림)
-      const a = this.aim;
-      const k = 60;
-      const c = 13;
-      a.vel.x += ((a.target.x - a.cur.x) * k - a.vel.x * c) * dt;
-      a.vel.y += ((a.target.y - a.cur.y) * k - a.vel.y * c) * dt;
-      a.cur.x += a.vel.x * dt;
-      a.cur.y += a.vel.y * dt;
-      const head = _v3.set(PROF_POS.x, PROF_POS.y + 1.98, PROF_POS.z);
-      _plane.normal.subVectors(head, pos).normalize();
-      const fwd = _plane.normal;
-      const right = _m3right(fwd);
-      const upv = _m3up(fwd, right);
-      const swayAmp = 0.022 + (st.isSpurt ? 0.008 : 0);
-      const sx = smoothNoise(this.clock * 1.7, 11) * swayAmp + Math.sin(this.clock * 0.9) * swayAmp * 0.5;
-      const sy = smoothNoise(this.clock * 1.9, 12) * swayAmp * 0.8 + Math.sin(this.clock * 1.3) * swayAmp * 0.4;
-      a.world.copy(head).addScaledVector(right, a.cur.x * 0.55 + sx).addScaledVector(upv, a.cur.y * 0.4 + 0.12 + sy);
-      look.lerp(a.world, r.scope);
-      // 숨기: 엎드려 책상 보기
-      if (r.hide > 0.001) {
-        pos.y -= r.hide * 0.5;
-        pos.z -= r.hide * 0.1;
-        look.lerp(_v3.set(pos.x, 0.6, pos.z - 0.7), r.hide);
+      pos.addScaledVector(_v3, (r.lean * 0.34 + pullT * 0.1) * (1 - this.lungeCam));
+      pos.y += r.lean * 0.06 * (1 - this.lungeCam);
+      pos.y += Math.sin(this.clock * 1.6) * 0.006;
+
+      if (this.lungeCam > 0.002) {
+        const P = this.prof;
+        pos.z = lerp(pos.z, -1.56, this.lungeCam);
+        pos.y = lerp(pos.y, 1.72, this.lungeCam);
+        look.lerp(_v3.set(P.root.position.x, 1.88, P.root.position.z + 0.25), this.lungeCam);
       }
     }
 
@@ -2378,21 +2085,20 @@ export class ClassroomScene {
       r.look.copy(look);
       r.snap = false;
     } else {
-      const lam = r.mode === "cine" ? 7 : r.mode === "title" ? 3 : 13;
+      const lam = r.mode === "cine" ? (this.cine.mode === "intro" && this.cine.t >= 0.55 ? 14 : 7) : r.mode === "title" ? 3 : 13;
       r.pos.x = damp(r.pos.x, pos.x, lam, dt);
       r.pos.y = damp(r.pos.y, pos.y, lam, dt);
       r.pos.z = damp(r.pos.z, pos.z, lam, dt);
-      const ll = r.scope > 0.5 ? 30 : lam * 1.3;
+      const ll = lam * 1.3;
       r.look.x = damp(r.look.x, look.x, ll, dt);
       r.look.y = damp(r.look.y, look.y, ll, dt);
       r.look.z = damp(r.look.z, look.z, ll, dt);
     }
 
-    // FOV: 기본(화면비) → 망원경 → 장력 줌 → 펀치
+    // FOV: 기본(화면비) → 장력 줌 → 펀치
     r.fovPunch *= Math.exp(-dt / 0.18);
     r.zoom = damp(r.zoom, this.pull.tension * 6 * (this.pull.active ? 1 : 0), 10, dt);
-    const scopeFov = 10.5;
-    const fov = lerp(r.fovBase, scopeFov, r.scope) - r.zoom + r.fovPunch * (r.scope > 0.5 ? 0.25 : 1);
+    const fov = clamp(r.fovBase - r.zoom + r.fovPunch, 36, 82);
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -2405,20 +2111,8 @@ export class ClassroomScene {
 
 // --- 작은 헬퍼 (할당 없이) ---
 const _hv = new THREE.Vector3();
-const _rv = new THREE.Vector3();
-const _uv = new THREE.Vector3();
 function _q2v(camPos, p) {
   return _hv.subVectors(camPos, p).normalize();
-}
-function _m3right(fwd) {
-  return _rv.crossVectors(fwd, _up).normalize();
-}
-function _m3up(fwd, right) {
-  return _uv.crossVectors(right, fwd).normalize();
-}
-const _nv = new THREE.Vector3();
-function _ndcV3(c, end) {
-  return _nv.copy(c).add(end);
 }
 function _ptSegDist(px, py, ax, ay, bx, by) {
   const vx = bx - ax;

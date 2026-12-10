@@ -38,6 +38,8 @@ const P = {
   trombone: [0.6, 0, 233, 0.04, 0.3, 0.2, 2, 1.4, -0.6, 0, 0, 0, 0.1, 0, 3, 0, 0, 0.6, 0, 0.25, -900],
   miss: [0.6, 0.04, 300, 0.01, 0.04, 0.2, 0, 1.6, -18, 0, 0, 0, 0, 0, 0, 0, 0, 0.8],
   pinWarn: [0.95, 0.04, 1850, 0.002, 0.06, 0.14, 3, 1.8, -14, 0, 320, 0.04, 0.03, 0.9, 18, 0.1, 0, 0.75, 0, 0.3, 1800],
+  tick: [0.85, 0, 1400, 0.001, 0.008, 0.035, 1, 1.4, -8, 0, 0, 0, 0, 0.3, 0, 0, 0, 0.9],
+  lub: [1.15, 0, 62, 0.005, 0.04, 0.14, 0, 1.5, -2.5, 0, 0, 0, 0, 0.15, 0, 0, 0, 0.8, 0, 0, -280],
 };
 
 export class SoundEngine {
@@ -52,8 +54,9 @@ export class SoundEngine {
     this.bgmSource = null;
     this.bgmGain = null;
     this.bgmFilter = null;
-    this._bgmMood = { phase: "TITLE", warnStage: "writing", isFakeTurn: false, isSpurt: false, etaOpen: false, wigOff: false };
+    this._bgmMood = { phase: "TITLE", warnStage: "writing", isFakeTurn: false, isSpurt: false, remaining: 75, isLunge: false, etaOpen: false, wigOff: false };
     this._bgmTarget = { gain: -1, rate: -1, cutoff: -1 };
+    this._lastBeatMs = 0;
     this.master = null;
     this.ready = this._load();
   }
@@ -73,6 +76,7 @@ export class SoundEngine {
       this.cache.bell = this._mixNotes([659.25, 523.25, 587.33, 392.0], 0.26, 0.9);
       this.cache.chordGood = this._mixNotes([523.25, 659.25, 783.99, 1046.5], 0.08, 0.7);
       this.cache.ssr = this._mixNotes([987.77, 1318.51, 1567.98, 1975.53], 0.055, 0.45);
+      this.cache.lungeChord = this._mixNotes([146.83, 155.56, 207.65, 293.66], 0.008, 0.55);
       await Promise.all([this._loadPop(), this._loadBgm()]);
     } catch (e) {
       this.Z = null;
@@ -165,13 +169,24 @@ export class SoundEngine {
     let gain = 0.16;
     let rate = 1.0;
     let cutoff = 12000;
-    if (this.muted || m.wigOff || m.phase === "WIG_QTE" || m.phase === "CAUGHT_CINEMATIC" || m.phase === "ENDING") {
+    if (this.muted || m.wigOff || m.phase === "FINISH_BANNER" || m.phase === "WIG_QTE" || m.phase === "CAUGHT_CINEMATIC" || m.phase === "ENDING") {
       gain = 0;
       cutoff = 12000;
       rate = 1.0;
+    } else if (m.phase === "SETTLEMENT") {
+      gain = 0.14;
+      cutoff = 3000;
+      rate = 1.0;
     } else if (m.phase === "PLAYING") {
-      rate = m.isSpurt ? 1.12 : 1.0;
-      if (m.warnStage === "alert" || (m.warnStage === "watch" && !m.isFakeTurn)) {
+      if (typeof m.remaining === "number" && m.remaining <= 10) {
+        rate = Math.round((1.14 + (1 - Math.max(0, m.remaining) / 10) * 0.14) * 100) / 100;
+      } else {
+        rate = m.isSpurt ? 1.14 : 1.0;
+      }
+      if (m.isLunge) {
+        gain = 0.03;
+        cutoff = 420;
+      } else if (m.warnStage === "alert" || (m.warnStage === "watch" && !m.isFakeTurn)) {
         gain = 0.06;
         cutoff = 650;
       } else if (m.etaOpen) {
@@ -429,5 +444,28 @@ export class SoundEngine {
 
   comboTick(combo) {
     if (combo >= 3) this._play("popHi", 0.35, 1 + combo * 0.05, 0, 0, 0.06);
+  }
+
+  clockTick(rem = 10) {
+    const urgent = rem <= 3;
+    const vol = urgent ? 1.1 : 0.72;
+    const rate = urgent ? 1.35 + (4 - Math.max(1, rem)) * 0.12 : 1.0;
+    this._play("tick", vol, rate, 0);
+    if (urgent) this._play("popHi", 0.45, rate * 0.85, 0);
+  }
+
+  heartbeat(intensity = 0.8) {
+    const now = performance.now();
+    if (now - this._lastBeatMs < 240) return;
+    this._lastBeatMs = now;
+    const v = Math.max(0.35, Math.min(1.25, intensity));
+    this._play("lub", v, 1.0, 0.02);
+    this._play("lub", v * 0.72, 0.86, 0.02, 0, 0.15);
+  }
+
+  lungeSting() {
+    this._play("thud", 1.3, 0.75, 0);
+    this._play("lungeChord", 0.95, 1.0, 0);
+    this._play("warn", 0.6, 0.75, 0);
   }
 }

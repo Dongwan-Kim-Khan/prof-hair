@@ -21,8 +21,6 @@
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h9a4 4 0 0 1 4 4v12H8a3 3 0 0 1-3-3z" fill="currentColor"/><path d="M8 20a3 3 0 0 1 0-6h10" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" fill="none"/></symbol>
     <symbol id="i-hair" viewBox="0 0 24 24"><path d="M12 22c0-6 0-9 2-12 2-3 6-2 5 1s-5 2-4-1" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></symbol>
-    <symbol id="i-scope" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></symbol>
-    <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M3 17h18v3H3z" fill="currentColor"/><path d="M6 15a6 5 0 0 1 12 0" fill="currentColor"/><path d="M14 3h5l-5 5h5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></symbol>
     <symbol id="i-hand" viewBox="0 0 24 24"><path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V10m0-5.5a1.5 1.5 0 0 1 3 0V10m0-4a1.5 1.5 0 0 1 3 0v5m0-2a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3.5l-2.5-4.5a1.5 1.5 0 0 1 2.6-1.5L7 15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M14 4l7 7-7 7v-4c-6 0-9 2-11 6 1-7 4-11 11-12z" fill="currentColor"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4 17v3h16v-3" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -36,13 +34,6 @@
 
   <div id="edge" class="edge" aria-hidden="true"></div>
 
-  <!-- 망원경 -->
-  <div id="scope" class="scope hidden" aria-hidden="true">
-    <div class="scope-mask"></div>
-    <div class="scope-cross"></div>
-    <div id="lockRing" class="lock-ring hidden"></div>
-  </div>
-
   <!-- 월드 투영 레이어 -->
   <div id="popups" class="popups" aria-hidden="true"></div>
   <svg id="gauge" class="gauge hidden" viewBox="0 0 100 100" aria-hidden="true">
@@ -50,13 +41,9 @@
     <circle id="gaugeArc" class="gauge-arc" cx="50" cy="50" r="40" pathLength="100"/>
   </svg>
   <div id="frontTarget" class="front-target hidden" aria-hidden="true"></div>
-  <div id="seatTags" class="seat-tags hidden">
-    <button id="tagFront" class="seat-tag front" type="button">앞자리 🔥</button>
-    <button id="tagBack" class="seat-tag back" type="button">뒷자리 🔭</button>
-  </div>
   <div id="challengeBanner" class="challenge hidden"></div>
 
-  <!-- 타이틀: 3D 교실 위에 로고 + 버튼 1개 -->
+  <!-- 타이틀: 3D 교실 위에 로고 + 버튼 -->
   <section id="titleScreen" class="title">
     <h1 class="logo" aria-label="교수님머리뽑기">
       <span class="logo-a">교수님</span>
@@ -65,6 +52,7 @@
     <div class="title-actions">
       <button id="enterClassBtn" class="btn-enter" type="button">🚪 수업 들어가기</button>
       <div class="title-icons">
+        <button id="openShopTitleBtn" class="icon-btn" type="button" aria-label="상점"><span>🛒</span><small>상점</small></button>
         <button id="openDexTitleBtn" class="icon-btn" type="button" aria-label="엔딩 도감"><svg><use href="#i-book"/></svg><b id="titleDexCount">0/8</b></button>
         <button id="muteTitleBtn" class="icon-btn mute-btn" type="button" aria-label="소리 켜기/끄기"><svg class="on"><use href="#i-sound"/></svg><svg class="off"><use href="#i-mute"/></svg></button>
       </div>
@@ -77,6 +65,7 @@
       <div id="clockChip" class="chip clock">
         <svg class="clock-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle id="clockArc" cx="18" cy="18" r="15" pathLength="100"/></svg>
         <b id="hudClock">09:00</b>
+        <em id="hudRem" class="hud-rem hidden">20s</em>
       </div>
       <div id="strandChip" class="chip"><svg class="ico"><use href="#i-hair"/></svg><b id="hudStrands">0</b><small>/50</small></div>
       <div id="cashChip" class="chip cash"><b id="hudCash">₩0</b></div>
@@ -88,20 +77,27 @@
         <div id="profPill" class="prof-pill"></div>
       </div>
     </div>
+    <div id="finalCountdown" class="final-countdown hidden" aria-hidden="true"></div>
     <div class="hud-bl">
       <button id="useQuestionBtn" class="item-btn hidden" type="button" aria-label="질문 찬스">🙋</button>
       <span id="badgeScapegoat" class="item-ico hidden" title="희생양">🫵</span>
       <span id="badgeTweezers" class="item-ico hidden" title="고급 핀셋">🥢</span>
     </div>
     <div class="hud-br">
-      <button id="scopeBtn" class="act-btn primary hidden" type="button" aria-label="망원경"><svg><use href="#i-scope"/></svg></button>
-      <button id="hideBtn" class="act-btn hidden" type="button" aria-label="엎드리기"><svg><use href="#i-sleep"/></svg></button>
       <button id="earlyNegoBtn" class="act-btn gold hidden" type="button" aria-label="조기 협상"><svg><use href="#i-hand"/></svg><span>협상</span></button>
     </div>
     <div id="banner" class="banner hidden"></div>
   </div>
 
-  <!-- 가발 0.8초 -->
+  <!-- 종료 연출 배너 -->
+  <div id="finishOverlay" class="finish-overlay hidden" aria-hidden="true">
+    <div class="finish-box">
+      <div id="finishTitle" class="finish-title"></div>
+      <div id="finishSub" class="finish-sub"></div>
+    </div>
+  </div>
+
+  <!-- 가발 1.0초 -->
   <div id="wigQteOverlay" class="wig-qte hidden">
     <button id="wigReattachBtn" class="wig-btn" type="button" aria-label="가발 다시 씌우기">
       <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="wig-bg"/><circle id="wigArc" cx="50" cy="50" r="44" class="wig-arc" pathLength="100"/></svg>
@@ -109,19 +105,19 @@
     </button>
   </div>
 
-  <!-- 책상 위 아이패드: 에브리타임 -->
+  <!-- 수업 종료 정산 & 에브리타임 (상점·도감) -->
   <div id="etaBackdrop" class="eta-backdrop hidden">
     <div class="ipad-frame">
       <div class="eta-app">
         <header class="eta-header">
           <span class="eta-logo">에타</span>
-          <span class="eta-room">301호 암시장</span>
-          <span id="etaCashBadge" class="eta-cash">₩0</span>
+          <span id="etaRoomTitle" class="eta-room">301호 암시장</span>
+          <span id="etaCashBadge" class="eta-cash">통장 ₩0</span>
           <button id="etaCloseBtn" class="eta-close" type="button" aria-label="닫기"><svg><use href="#i-close"/></svg></button>
         </header>
         <div id="etaWarnBanner" class="eta-warn hidden"></div>
-        <nav class="eta-tabs">
-          <button class="eta-tab active" data-tab="market" type="button">시세</button>
+        <nav id="etaTabs" class="eta-tabs">
+          <button class="eta-tab active" data-tab="settlement" type="button">정산</button>
           <button class="eta-tab" data-tab="feed" type="button">피드</button>
           <button class="eta-tab" data-tab="shop" type="button">상점</button>
           <button class="eta-tab" data-tab="dex" type="button">도감</button>
@@ -145,7 +141,7 @@
       <div class="report-stats">
         <div><small>가닥</small><b id="endStrands">0</b></div>
         <div><small>버틴 시간</small><b id="endTime">0.0s</b></div>
-        <div><small>에타 수익</small><b id="endCash">₩0</b></div>
+        <div><small>누적 통장</small><b id="endCash">₩0</b></div>
         <div><small>최고</small><b id="endBest">0</b></div>
       </div>
       <div id="endChallengeResult" class="report-extra blue hidden"></div>
@@ -153,9 +149,12 @@
       <div id="endScapegoatPost" class="report-extra rose hidden"></div>
       <div class="report-actions">
         <button id="shareChallengeBtn" class="btn-main" type="button"><svg><use href="#i-share"/></svg><span>도전장 보내기</span></button>
-        <button id="savePngBtn" class="btn-sub" type="button" aria-label="성적표 PNG 저장"><svg><use href="#i-save"/></svg><span>PNG</span></button>
-        <button id="endDexBtn" class="btn-sub" type="button" aria-label="엔딩 도감"><svg><use href="#i-book"/></svg><span id="endDexCount">0/8</span></button>
-        <button id="retryBtn" class="btn-sub" type="button" aria-label="다시 하기"><svg><use href="#i-retry"/></svg></button>
+        <div class="report-sub-row">
+          <button id="savePngBtn" class="btn-sub" type="button" aria-label="성적표 PNG 저장"><svg><use href="#i-save"/></svg><span>PNG</span></button>
+          <button id="endShopBtn" class="btn-sub" type="button" aria-label="상점"><span>🛒</span></button>
+          <button id="endDexBtn" class="btn-sub" type="button" aria-label="엔딩 도감"><svg><use href="#i-book"/></svg><span id="endDexCount">0/8</span></button>
+          <button id="retryBtn" class="btn-sub" type="button" aria-label="다시 하기"><svg><use href="#i-retry"/></svg></button>
+        </div>
       </div>
       <div class="report-foot">@dongwan.zip</div>
     </div>

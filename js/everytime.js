@@ -1,26 +1,18 @@
-// 책상 위 3D 아이패드 속 가짜 에타 앱 (시세·판매 · 피드 · 아이템 3종 · 엔딩 도감)
-import { ENDINGS, ENDING_ORDER, HAIR_GRADES, INITIAL_ETA_POSTS, SHOP_ITEMS, TUITION_GOAL } from "./constants.js";
-import { rng } from "./util.js";
+// 에브리타임 앱: 수업 후 정산 · 고정가 암시장 · 피드 · 누적 통장 상점 · 엔딩 도감
+import { EARLY_NEGO_MIN, ENDINGS, ENDING_ORDER, INITIAL_ETA_POSTS, SHOP_ITEMS, TUITION_GOAL } from "./constants.js";
+import { getFixedPrices } from "./storage.js";
 
 const won = (n) => `₩${Math.round(n).toLocaleString("ko-KR")}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-const GRADE_ROWS = [
-  { key: "normal", name: "일반", dot: "#24252b" },
-  { key: "gray", name: "새치", dot: "#dfe7f1" },
-  { key: "gold", name: "황금", dot: "#ffc83d" },
-];
 
 export class EverytimeApp {
   constructor(dom, callbacks) {
     this.dom = dom;
     this.cb = callbacks;
-    this.activeTab = "market";
-    this.prices = { normal: 15000, gray: 36000, gold: 125000 };
-    this.history = [15000, 15000];
+    this.activeTab = "settlement";
+    this.prices = getFixedPrices(null);
     this.posts = [];
     this.unreadFeed = 0;
-    this.priceTimer = 0;
     this.open = false;
     this._st = null;
     this._bind();
@@ -36,28 +28,34 @@ export class EverytimeApp {
       });
     });
     this.dom.closeBtn.addEventListener("click", () => {
+      if (this._st?.phase === "SETTLEMENT") return;
       this.cb.onTapSound();
       this.hide();
     });
     this.dom.backdrop.addEventListener("pointerdown", (e) => {
-      if (e.target === this.dom.backdrop) {
+      if (e.target === this.dom.backdrop && this._st?.phase !== "SETTLEMENT") {
         this.cb.onTapSound();
         this.hide();
       }
     });
-    // 이벤트 위임 (매 렌더마다 리스너를 다시 달지 않음)
     this.dom.body.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b || b.disabled) return;
-      if (b.dataset.sell) {
-        this.cb.onSellGrade(b.dataset.sell, this.prices[b.dataset.sell]);
-      } else if (b.dataset.buy) {
+      if (b.dataset.buy) {
         this.cb.onBuyItem(b.dataset.buy);
       } else if (b.id === "etaSellAllBtn") {
         this.cb.onSellAll(this.prices);
+      } else if (b.id === "etaNegoBtn") {
+        this.hide();
+        this.cb.onNegotiate();
+        return;
       } else if (b.id === "etaRetireBtn") {
         this.hide();
         this.cb.onTriggerEtaRich();
+        return;
+      } else if (b.id === "etaNextClassBtn") {
+        this.hide();
+        this.cb.onNextClass();
         return;
       }
       this.render();
@@ -65,17 +63,10 @@ export class EverytimeApp {
   }
 
   reset(profCfg) {
-    const m = profCfg?.priceMult || 1;
-    this.prices = {
-      normal: Math.round(HAIR_GRADES.normal.basePrice * m),
-      gray: Math.round(HAIR_GRADES.gray.basePrice * m),
-      gold: Math.round(HAIR_GRADES.gold.basePrice * m),
-    };
-    this.history = [this.prices.normal, this.prices.normal];
+    this.prices = getFixedPrices(profCfg);
     this.posts = INITIAL_ETA_POSTS.map((p) => ({ ...p }));
     this.unreadFeed = 1;
-    this.priceTimer = 0;
-    this.activeTab = "market";
+    this.activeTab = "settlement";
   }
 
   addPost(title, body, { author = "익명", hot = false } = {}) {
@@ -85,31 +76,14 @@ export class EverytimeApp {
     if (this.open) this.render();
   }
 
-  update(dt, st) {
-    this._st = st;
-    if (st.phase !== "PLAYING") return;
-    this.priceTimer += dt;
-    if (this.priceTimer >= 3) {
-      this.priceTimer = 0;
-      const m = st.prof?.priceMult || 1;
-      const boost = st.isSpurt ? 1.55 : 1;
-      for (const g of ["normal", "gray", "gold"]) {
-        const base = HAIR_GRADES[g].basePrice * m * boost;
-        this.prices[g] = Math.round((base * (0.8 + rng() * 0.45)) / 500) * 500;
-      }
-      this.history.push(this.prices.normal);
-      if (this.history.length > 14) this.history.shift();
-      if (this.open && this.activeTab === "market") this.render();
-    }
-  }
-
   show(st, tab = null) {
     this._st = st;
+    const isSettle = st.phase === "SETTLEMENT";
     if (tab) this.activeTab = tab;
+    else if (!isSettle && this.activeTab === "settlement") this.activeTab = "shop";
     if (this.activeTab === "feed") this.unreadFeed = 0;
     this.open = true;
     this.dom.backdrop.classList.remove("hidden");
-    this.dom.backdrop.classList.remove("closing");
     this.render();
   }
 
@@ -130,100 +104,123 @@ export class EverytimeApp {
   }
 
   getIpadPreviewSummary() {
-    const h = this.history;
     return {
       normalPrice: this.prices.normal,
       unread: this.unreadFeed,
       topPost: this.posts[0]?.title || "",
-      history: h.slice(-10),
-      trendUp: h.length < 2 || h[h.length - 1] >= h[h.length - 2],
     };
   }
 
   render() {
     const st = this._st;
     if (!st) return;
+    const isSettle = st.phase === "SETTLEMENT";
+    if (!isSettle && this.activeTab === "settlement") this.activeTab = "shop";
+    if (this.dom.tabsEl) this.dom.tabsEl.classList.toggle("cols-3", !isSettle);
+    if (this.dom.closeBtn) this.dom.closeBtn.classList.toggle("hidden", isSettle);
+    if (this.dom.roomTitle) {
+      this.dom.roomTitle.textContent = isSettle ? "🔔 301호 수업 종료" : "301호 암시장";
+    }
     this.dom.tabs.forEach((b) => {
+      const isSettleTab = b.dataset.tab === "settlement";
+      b.classList.toggle("hidden", isSettleTab && !isSettle);
       b.classList.toggle("active", b.dataset.tab === this.activeTab);
       if (b.dataset.tab === "feed") b.dataset.count = this.unreadFeed > 0 ? String(this.unreadFeed) : "";
     });
-    this.dom.cashBadge.textContent = won(st.cash);
-    if (this.activeTab === "market") this._market(st);
+    this.dom.cashBadge.textContent = `통장 ${won(st.wallet || 0)}`;
+    if (this.activeTab === "settlement" && isSettle) this._settlement(st);
     else if (this.activeTab === "feed") this._feed();
     else if (this.activeTab === "shop") this._shop(st);
     else this._dex(st);
   }
 
-  _market(st) {
+  _estimateNego(st) {
     const inv = st.inventory;
-    const hold = inv.normal * this.prices.normal + inv.gray * this.prices.gray + inv.gold * this.prices.gold;
-    const pct = Math.min(100, Math.round((st.cash / TUITION_GOAL) * 100));
-    const canRetire = st.cash >= TUITION_GOAL && st.phase === "PLAYING";
-    const h = this.history;
-    const up = h.length < 2 || h[h.length - 1] >= h[h.length - 2];
-    this.dom.body.innerHTML = `
-      <div class="eta-ticker">
-        <div>
-          <div class="eta-ticker-label">일반 1가닥 ${st.isSpurt ? '<span class="eta-fire">피크</span>' : ""}</div>
-          <div class="eta-ticker-price ${up ? "up" : "down"}">${won(this.prices.normal)}<i>${up ? "▲" : "▼"}</i></div>
-        </div>
-        <canvas class="eta-spark" width="240" height="84"></canvas>
-      </div>
-      <div class="eta-rows">
-        ${GRADE_ROWS.map(
-          (r) => `
-          <div class="eta-row">
-            <span class="eta-dot" style="background:${r.dot}"></span>
-            <span class="eta-row-name">${r.name}</span>
-            <span class="eta-row-meta">${won(this.prices[r.key])}<b>× ${inv[r.key]}</b></span>
-            <button class="eta-btn" data-sell="${r.key}" ${inv[r.key] <= 0 || st.phase !== "PLAYING" ? "disabled" : ""}>팔기</button>
-          </div>`
-        ).join("")}
-      </div>
-      <button class="eta-btn wide" id="etaSellAllBtn" ${hold <= 0 || st.phase !== "PLAYING" ? "disabled" : ""}>전부 팔기 +${won(hold)}</button>
-      <div class="eta-goal">
-        <div class="eta-goal-top"><span>휴학 자금</span><b>${pct}%</b></div>
-        <div class="eta-bar"><i style="width:${pct}%"></i></div>
-        ${canRetire ? `<button class="eta-btn wide hot" id="etaRetireBtn">휴학계 내기</button>` : ""}
-      </div>`;
-    this._spark();
+    const by = st.pulledByGrade;
+    if (by.normal === 0 && by.gold === 0 && by.gray >= 3 && inv.gray >= 3) {
+      return { canNego: true, label: "효자 A+" };
+    }
+    const c = st.pulledCount || 0;
+    if (c >= 48) return { canNego: true, label: "A+" };
+    if (c >= 40) return { canNego: true, label: "A0" };
+    if (c >= 30) return { canNego: true, label: "B+" };
+    if (c >= 20) return { canNego: true, label: "B0" };
+    if (c >= EARLY_NEGO_MIN) return { canNego: true, label: "C+" };
+    return { canNego: false, label: `미달 (${EARLY_NEGO_MIN}+필요)` };
   }
 
-  _spark() {
-    const c = this.dom.body.querySelector(".eta-spark");
-    if (!c) return;
-    const ctx = c.getContext("2d");
-    const arr = this.history;
-    const w = c.width;
-    const hgt = c.height;
-    ctx.clearRect(0, 0, w, hgt);
-    if (arr.length < 2) return;
-    const min = Math.min(...arr) * 0.96;
-    const max = Math.max(...arr) * 1.04;
-    const span = Math.max(100, max - min);
-    const up = arr[arr.length - 1] >= arr[arr.length - 2];
-    const col = up ? "#e5352b" : "#2563eb";
-    const pts = arr.map((v, i) => [(i / (arr.length - 1)) * (w - 10) + 5, hgt - 6 - ((v - min) / span) * (hgt - 14)]);
-    const g = ctx.createLinearGradient(0, 0, 0, hgt);
-    g.addColorStop(0, up ? "rgba(229,53,43,0.25)" : "rgba(37,99,235,0.25)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], hgt);
-    pts.forEach(([x, y]) => ctx.lineTo(x, y));
-    ctx.lineTo(pts[pts.length - 1][0], hgt);
-    ctx.fill();
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 4;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.stroke();
-    const [lx, ly] = pts[pts.length - 1];
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 6, 0, Math.PI * 2);
-    ctx.fill();
+  _shopRowsHtml(st) {
+    const wallet = st.wallet || 0;
+    const canBuyPhase = st.phase === "SETTLEMENT" || st.phase === "TITLE" || st.phase === "ENDING";
+    return `<div class="eta-shop">${SHOP_ITEMS.map((it) => {
+      const owned = (st.items?.[it.id] || 0) > 0;
+      const can = wallet >= it.price && !owned && canBuyPhase;
+      return `
+        <div class="eta-shop-item ${owned ? "owned" : ""}">
+          <span class="eta-shop-ico">${it.icon}</span>
+          <div class="eta-shop-txt"><b>${esc(it.name)}</b><span>${esc(it.desc)}</span></div>
+          <button class="eta-btn" data-buy="${it.id}" ${can ? "" : "disabled"}>${owned ? "보유 중" : `₩${it.price / 1000}k`}</button>
+        </div>`;
+    }).join("")}</div>`;
+  }
+
+  _settlement(st) {
+    const inv = st.inventory;
+    const p = this.prices;
+    const hold = inv.normal * p.normal + inv.gray * p.gray + inv.gold * p.gold;
+    const wallet = st.wallet || 0;
+    const pct = Math.min(100, Math.round((wallet / TUITION_GOAL) * 100));
+    const nego = this._estimateNego(st);
+    const canRetire = wallet >= TUITION_GOAL;
+    const miniPosts = this.posts.slice(0, 2);
+
+    this.dom.body.innerHTML = `
+      <div class="eta-settle-card">
+        <div class="eta-settle-top">
+          <span>${esc(st.prof?.name || "교수님")} · 고정 매입가</span>
+          <b>수확 ${st.pulledCount}가닥</b>
+        </div>
+        <div class="eta-harvest-chips">
+          <div class="eta-hchip"><small>일반(N)</small><b>×${inv.normal}</b><em>${won(p.normal)}</em></div>
+          <div class="eta-hchip"><small>새치(R)</small><b>×${inv.gray}</b><em>${won(p.gray)}</em></div>
+          <div class="eta-hchip gold"><small>황금(SSR)</small><b>×${inv.gold}</b><em>${won(p.gold)}</em></div>
+        </div>
+        <div class="eta-choice-grid">
+          <button class="eta-choice-btn eta-nego-btn" id="etaNegoBtn" ${nego.canNego ? "" : "disabled"}>
+            <span>🤝 성적 협상하기</span>
+            <small>${esc(nego.label)}</small>
+          </button>
+          <button class="eta-choice-btn eta-sell-btn" id="etaSellAllBtn" ${hold > 0 ? "" : "disabled"}>
+            <span>💸 에타에 전량 매각</span>
+            <small>${hold > 0 ? `+${won(hold)}` : st.soldThisRound ? "매각 완료!" : "수확 없음"}</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="eta-goal">
+        <div class="eta-goal-top"><span>휴학 자금 (${won(wallet)} / ${won(TUITION_GOAL)})</span><b>${pct}%</b></div>
+        <div class="eta-bar"><i style="width:${pct}%"></i></div>
+        ${canRetire ? `<button class="eta-retire-btn" id="etaRetireBtn">✈️ 50만 원 달성! 휴학계 내기</button>` : ""}
+      </div>
+
+      <div class="eta-mini-feed">
+        ${miniPosts
+          .map(
+            (post) => `
+          <article class="eta-post ${post.hot ? "hot" : ""}">
+            <div class="eta-post-meta"><span>${esc(post.author)}</span><span>${esc(post.time)}</span></div>
+            <div class="eta-post-title">${esc(post.title)}</div>
+            <div class="eta-post-body">${esc(post.body)}</div>
+          </article>`
+          )
+          .join("")}
+      </div>
+
+      <div class="eta-section-title">🛒 쉬는 시간 상점 (다음 교시 자동 장착)</div>
+      ${this._shopRowsHtml(st)}
+
+      <button class="eta-next-btn" id="etaNextClassBtn">🚪 다음 교시 들어가기</button>
+    `;
   }
 
   _feed() {
@@ -240,23 +237,23 @@ export class EverytimeApp {
   }
 
   _shop(st) {
-    this.dom.body.innerHTML = `<div class="eta-shop">${SHOP_ITEMS.map((it) => {
-      const owned = st.items[it.id] > 0;
-      const can = st.cash >= it.price && !owned && st.phase === "PLAYING";
-      return `
-        <div class="eta-shop-item ${owned ? "owned" : ""}">
-          <span class="eta-shop-ico">${it.icon}</span>
-          <div class="eta-shop-txt"><b>${esc(it.name)}</b><span>${esc(it.desc)}</span></div>
-          <button class="eta-btn" data-buy="${it.id}" ${can ? "" : "disabled"}>${owned ? "보유" : `₩${it.price / 1000}k`}</button>
-        </div>`;
-    }).join("")}</div>`;
+    const wallet = st.wallet || 0;
+    const pct = Math.min(100, Math.round((wallet / TUITION_GOAL) * 100));
+    this.dom.body.innerHTML = `
+      <div class="eta-goal" style="margin-top:0;margin-bottom:10px">
+        <div class="eta-goal-top"><span>누적 통장 · 휴학 자금 (${won(wallet)} / ${won(TUITION_GOAL)})</span><b>${pct}%</b></div>
+        <div class="eta-bar"><i style="width:${pct}%"></i></div>
+        ${wallet >= TUITION_GOAL ? `<button class="eta-retire-btn" id="etaRetireBtn">✈️ 50만 원 달성! 휴학계 내기</button>` : ""}
+      </div>
+      ${this._shopRowsHtml(st)}
+    `;
   }
 
   _dex(st) {
     const unlocked = new Set(st.save.unlockedEndings || []);
     const cover = (st.save.achievements || []).includes("perfect_cover");
     this.dom.body.innerHTML = `
-      <div class="eta-dex-head"><b>${unlocked.size}<small>/8</small></b><span>최고 ${st.save.bestStrands}가닥</span>${
+      <div class="eta-dex-head"><b>${unlocked.size}<small>/8</small></b><span>최고 ${st.save.bestStrands}가닥 · 통장 ${won(st.wallet || 0)}</span>${
         cover ? '<span class="eta-ach">완벽한 은폐</span>' : ""
       }</div>
       <div class="eta-dex">${ENDING_ORDER.map((id) => {
@@ -268,6 +265,7 @@ export class EverytimeApp {
             <b>${ok ? esc(e.title) : "???"}</b>
             <small>${ok ? "" : esc(e.hint)}</small>
           </div>`;
-      }).join("")}</div>`;
+      }).join("")}</div>
+      <div class="eta-credit">BGM: "Fluffing a Duck" — Kevin MacLeod (incompetech.com · CC BY 4.0)</div>`;
   }
 }

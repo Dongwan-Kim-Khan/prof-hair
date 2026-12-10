@@ -1,4 +1,4 @@
-// 교수님머리뽑기 메인 컨트롤러: 상태 머신 · 손맛(히트스톱·셰이크·FOV·스쿼시·콤보) · 입력 · HUD
+// 교수님머리뽑기 v3 메인 컨트롤러: 앞자리 전용 · 10초 카운트다운 · 얼굴 들이대기 · 수업 후 정산 및 누적 통장
 import {
   EARLY_NEGO_MIN,
   ENDINGS,
@@ -8,14 +8,23 @@ import {
   OVERTIME_CHANCE,
   OVERTIME_TRIGGER_TIME,
   PROFESSORS,
+  PROF_LINES,
   SHOP_ITEMS,
   SPURT_TIME,
   TARGET_STRANDS,
-  TUITION_GOAL,
   WIG_QTE_LIMIT,
 } from "./constants.js";
 import { SoundEngine } from "./audio.js";
-import { buildChallengeURL, copyTextSafe, downloadReportCardPNG, loadSave, parseChallengeFromURL, recordResult, unlockAchievement } from "./storage.js";
+import {
+  buildChallengeURL,
+  copyTextSafe,
+  downloadReportCardPNG,
+  loadSave,
+  parseChallengeFromURL,
+  recordResult,
+  saveWalletAndItems,
+  unlockAchievement,
+} from "./storage.js";
 import { ExpressionMirror } from "./mirror.js";
 import { EverytimeApp } from "./everytime.js";
 import { ClassroomScene } from "./scene.js";
@@ -26,18 +35,14 @@ const dom = {
   app: $("app"),
   glCanvas: $("glCanvas"),
   edge: $("edge"),
-  scope: $("scope"),
-  lockRing: $("lockRing"),
   popups: $("popups"),
   gauge: $("gauge"),
   gaugeArc: $("gaugeArc"),
   frontTarget: $("frontTarget"),
-  seatTags: $("seatTags"),
-  tagFront: $("tagFront"),
-  tagBack: $("tagBack"),
   challengeBanner: $("challengeBanner"),
   titleScreen: $("titleScreen"),
   enterClassBtn: $("enterClassBtn"),
+  openShopTitleBtn: $("openShopTitleBtn"),
   openDexTitleBtn: $("openDexTitleBtn"),
   titleDexCount: $("titleDexCount"),
   muteTitleBtn: $("muteTitleBtn"),
@@ -45,6 +50,7 @@ const dom = {
   clockChip: $("clockChip"),
   clockArc: $("clockArc"),
   hudClock: $("hudClock"),
+  hudRem: $("hudRem"),
   strandChip: $("strandChip"),
   hudStrands: $("hudStrands"),
   cashChip: $("cashChip"),
@@ -52,20 +58,24 @@ const dom = {
   mirrorCanvas: $("mirrorCanvas"),
   profPill: $("profPill"),
   muteHudBtn: $("muteHudBtn"),
+  finalCountdown: $("finalCountdown"),
   useQuestionBtn: $("useQuestionBtn"),
   badgeScapegoat: $("badgeScapegoat"),
   badgeTweezers: $("badgeTweezers"),
   earlyNegoBtn: $("earlyNegoBtn"),
-  hideBtn: $("hideBtn"),
-  scopeBtn: $("scopeBtn"),
   banner: $("banner"),
+  finishOverlay: $("finishOverlay"),
+  finishTitle: $("finishTitle"),
+  finishSub: $("finishSub"),
   wigQteOverlay: $("wigQteOverlay"),
   wigReattachBtn: $("wigReattachBtn"),
   wigArc: $("wigArc"),
   etaBackdrop: $("etaBackdrop"),
   etaCloseBtn: $("etaCloseBtn"),
+  etaRoomTitle: $("etaRoomTitle"),
   etaCashBadge: $("etaCashBadge"),
   etaWarnBanner: $("etaWarnBanner"),
+  etaTabsEl: $("etaTabs"),
   etaBody: $("etaBody"),
   etaTabs: Array.from(document.querySelectorAll(".eta-tab")),
   endingScreen: $("endingScreen"),
@@ -81,6 +91,7 @@ const dom = {
   endScapegoatPost: $("endScapegoatPost"),
   shareChallengeBtn: $("shareChallengeBtn"),
   savePngBtn: $("savePngBtn"),
+  endShopBtn: $("endShopBtn"),
   endDexBtn: $("endDexBtn"),
   endDexCount: $("endDexCount"),
   retryBtn: $("retryBtn"),
@@ -95,7 +106,6 @@ const PROF_PILL_TEXT = {
   wig: "🕶️ 가발 주의!",
 };
 
-// 아이패드 사파리 디버그 안전망 (평소 숨김)
 function showRuntimeError(msg) {
   dom.errBox.classList.remove("hidden");
   dom.errBox.textContent = (dom.errBox.textContent ? dom.errBox.textContent + "\n" : "") + msg;
@@ -107,6 +117,7 @@ const sound = new SoundEngine();
 const scene3D = new ClassroomScene(dom.glCanvas, dom.popups);
 const mirror = new ExpressionMirror(dom.mirrorCanvas);
 
+const initialSave = loadSave();
 const state = {
   phase: "TITLE",
   prof: PROFESSORS.hothead,
@@ -120,10 +131,12 @@ const state = {
   totalPulled: 0,
   inventory: { normal: 0, gray: 0, gold: 0 },
   pulledByGrade: { normal: 0, gray: 0, gold: 0 },
-  cash: 0,
+  wallet: initialSave.wallet || 0,
   cashEarned: 0,
-  items: { scapegoat: 0, question: 0, tweezers: 0 },
-  hasTweezers: false,
+  soldThisRound: false,
+  tweezersConsumed: false,
+  items: { ...initialSave.ownedItems },
+  hasTweezers: (initialSave.ownedItems?.tweezers || 0) > 0,
   usedScapegoat: false,
   hiddenPerfectCover: false,
   wigOff: false,
@@ -132,12 +145,20 @@ const state = {
   warnTimer: 0,
   nextTurnTimer: 3.5,
   isFakeTurn: false,
+  isLunge: false,
+  isLungeForced: false,
+  suspicion: 0,
+  hesitateTime: 0,
+  hesitateWarned: false,
+  justPluckedTimer: 0,
+  calmLockTimer: 0,
   questionTimer: 0,
   chalkTimer: 0,
   sobTimer: 0,
   milestones: new Set(),
-  hiding: false,
   goldReactionGrace: 0,
+  lastCountdownSec: 0,
+  finishVariant: "",
   lastResultData: null,
   combo: 0,
   comboTimer: 0,
@@ -145,8 +166,7 @@ const state = {
   mirrorStage: 1,
   ipadUnread: 0,
   everPulled: false,
-  everScoped: false,
-  save: loadSave(),
+  save: initialSave,
   challenge: parseChallengeFromURL(),
 };
 
@@ -154,17 +174,24 @@ const eta = new EverytimeApp(
   {
     backdrop: dom.etaBackdrop,
     closeBtn: dom.etaCloseBtn,
+    roomTitle: dom.etaRoomTitle,
     cashBadge: dom.etaCashBadge,
     warnBanner: dom.etaWarnBanner,
+    tabsEl: dom.etaTabsEl,
     body: dom.etaBody,
     tabs: dom.etaTabs,
   },
   {
     onTapSound: () => sound.uiTap(),
-    onSellGrade: (g, p) => sellGrade(g, p),
-    onSellAll: (prices) => sellAll(prices),
+    onSellAll: (prices) => sellAllSettlement(prices),
+    onNegotiate: () => {
+      sound.bellRing();
+      const { endingId, gradeOverride } = evaluateNegotiationEnding();
+      triggerEnding(endingId, gradeOverride);
+    },
     onBuyItem: (id) => buyItem(id),
     onTriggerEtaRich: () => triggerEnding("eta_rich"),
+    onNextClass: () => enterClassroom(),
     onClose: () => updateHud(true),
   }
 );
@@ -178,6 +205,27 @@ function showBanner(text, cls = "", ms = 1300) {
   dom.banner.classList.add("go");
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => dom.banner.classList.add("hidden"), ms);
+}
+
+let finishTimer = null;
+function showFinishBanner(title, sub, variant, ms, onDone) {
+  clearTimeout(finishTimer);
+  state.phase = "FINISH_BANNER";
+  state.finishVariant = variant;
+  input.pointerId = null;
+  scene3D.cancelPullImmediate();
+  eta.hide();
+  dom.finalCountdown.classList.add("hidden");
+  dom.gauge.classList.add("hidden");
+  dom.frontTarget.classList.add("hidden");
+  dom.finishTitle.textContent = title;
+  dom.finishSub.textContent = sub;
+  dom.finishOverlay.className = `finish-overlay ${variant}`;
+  dom.finishOverlay.classList.remove("hidden");
+  finishTimer = setTimeout(() => {
+    dom.finishOverlay.classList.add("hidden");
+    onDone();
+  }, ms);
 }
 
 let toastTimer = null;
@@ -208,6 +256,14 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
+function pickProfLine(category) {
+  const profList = PROF_LINES[state.prof.id]?.[category] || [];
+  const commonList = PROF_LINES.common?.[category] || [];
+  const pool = profList.length ? [...profList, ...commonList] : commonList;
+  if (!pool.length) return "";
+  return pool[Math.floor(rng() * pool.length)];
+}
+
 // ------------------------------------------------------------ 매치
 function pickRandomProf() {
   const forced = new URLSearchParams(location.search).get("prof");
@@ -217,6 +273,8 @@ function pickRandomProf() {
 }
 
 function resetMatchState() {
+  const save = loadSave();
+  const owned = save.ownedItems || { scapegoat: 0, question: 0, tweezers: 0 };
   Object.assign(state, {
     prof: pickRandomProf(),
     seat: "front",
@@ -229,31 +287,47 @@ function resetMatchState() {
     totalPulled: 0,
     inventory: { normal: 0, gray: 0, gold: 0 },
     pulledByGrade: { normal: 0, gray: 0, gold: 0 },
-    cash: 0,
+    wallet: save.wallet || 0,
     cashEarned: 0,
-    items: { scapegoat: 0, question: 0, tweezers: 0 },
-    hasTweezers: false,
+    soldThisRound: false,
+    tweezersConsumed: false,
+    items: {
+      scapegoat: owned.scapegoat || 0,
+      question: owned.question || 0,
+      tweezers: owned.tweezers || 0,
+    },
+    hasTweezers: (owned.tweezers || 0) > 0,
     usedScapegoat: false,
     hiddenPerfectCover: false,
     wigOff: false,
     wigQteTimer: 0,
     warnStage: "writing",
     warnTimer: 0,
-    nextTurnTimer: 2.8 + rng() * 1.4,
+    nextTurnTimer: 2.6 + rng() * 1.2,
     isFakeTurn: false,
+    isLunge: false,
+    isLungeForced: false,
+    suspicion: 0,
+    hesitateTime: 0,
+    hesitateWarned: false,
+    justPluckedTimer: 0,
+    calmLockTimer: 0,
     questionTimer: 0,
     chalkTimer: 0,
     sobTimer: 0,
-    hiding: false,
     goldReactionGrace: 0,
+    lastCountdownSec: 0,
     combo: 0,
     comboTimer: 0,
     hitstop: 0,
     mirrorStage: 1,
-    save: loadSave(),
+    save,
   });
   state.milestones.clear();
   input.pointerId = null;
+  clearTimeout(finishTimer);
+  dom.finishOverlay.classList.add("hidden");
+  dom.finalCountdown.classList.add("hidden");
   eta.reset(state.prof);
   scene3D.resetForMatch(state.prof);
   hudCache = {};
@@ -262,12 +336,13 @@ function resetMatchState() {
 function initTitleScreen() {
   state.phase = "TITLE";
   state.save = loadSave();
+  state.wallet = state.save.wallet || 0;
+  state.items = { ...state.save.ownedItems };
   dom.titleDexCount.textContent = `${state.save.unlockedEndings.length}/8`;
   dom.titleScreen.classList.remove("hidden");
-  dom.seatTags.classList.add("hidden");
   dom.playHud.classList.add("hidden");
   dom.endingScreen.classList.add("hidden");
-  dom.scope.classList.add("hidden");
+  dom.finishOverlay.classList.add("hidden");
   dom.wigQteOverlay.classList.add("hidden");
   dom.frontTarget.classList.add("hidden");
   updateChallengeBanner();
@@ -287,29 +362,18 @@ function enterClassroom() {
   sound.doorCreak();
   setTimeout(() => {
     if (state.phase !== "INTRO_DOOR") return;
-    state.phase = "SEAT_SELECT";
-    scene3D.setMode("seat");
-    dom.seatTags.classList.remove("hidden");
-  }, 1750);
+    enterFrontSeatPlay();
+  }, 1350);
 }
 
-function selectSeat(seat) {
-  if (state.phase !== "SEAT_SELECT") return;
-  sound.unlock();
-  sound.sitDown();
-  state.seat = seat;
+function enterFrontSeatPlay() {
+  state.seat = "front";
   state.phase = "PLAYING";
-  scene3D.sitAt(seat);
-  scene3D.hoverSeat = null;
-  scene3D.addTrauma(0.25);
-  dom.seatTags.classList.add("hidden");
+  scene3D.sitAt("front");
+  sound.sitDown();
+  scene3D.addTrauma(0.18);
   dom.playHud.classList.remove("hidden");
-  dom.playHud.classList.toggle("seat-back", seat === "back");
-  dom.playHud.classList.toggle("seat-front", seat === "front");
-  dom.scopeBtn.classList.toggle("hidden", seat !== "back");
-  dom.hideBtn.classList.toggle("hidden", seat !== "back");
-  dom.scopeBtn.classList.toggle("nudge", seat === "back" && !state.everScoped);
-  dom.app.classList.toggle("hint-drag", seat === "front" && !state.everPulled);
+  dom.app.classList.toggle("hint-drag", !state.everPulled);
   updateHud(true);
 }
 
@@ -345,6 +409,12 @@ function formatCash(n) {
 function updateHud(force = false) {
   if (force) hudCache = {};
   setText(dom.hudClock, "clock", formatClock(state.elapsed));
+  const rem = Math.max(0, state.duration - state.elapsed);
+  const remInt = Math.max(0, Math.ceil(rem));
+  const showRem = state.phase === "PLAYING" && (state.isSpurt || rem <= 20.5) && rem > 0;
+  setClass(dom.hudRem, "hudrem", "hidden", !showRem);
+  if (showRem) setText(dom.hudRem, "hudremt", `${remInt}s`);
+
   const prog = Math.min(1, state.elapsed / state.duration);
   const off = String(Math.round((1 - prog) * 1000) / 10);
   if (hudCache.arc !== off) {
@@ -353,43 +423,32 @@ function updateHud(force = false) {
   }
   setClass(dom.clockChip, "clock", "spurt", state.isSpurt);
   setText(dom.hudStrands, "strands", String(state.pulledCount));
-  setText(dom.hudCash, "cash", formatCash(state.cash));
+  setText(dom.hudCash, "cash", formatCash(state.wallet));
   setText(dom.profPill, "profPill", PROF_PILL_TEXT[state.prof.id] || "");
   setClass(dom.profPill, "profPill", "wig", state.prof.id === "wig");
   setClass(dom.earlyNegoBtn, "nego", "hidden", !(state.pulledCount >= EARLY_NEGO_MIN && state.phase === "PLAYING"));
   setClass(dom.useQuestionBtn, "q", "hidden", state.items.question <= 0);
   setClass(dom.badgeScapegoat, "goat", "hidden", state.items.scapegoat <= 0);
   setClass(dom.badgeTweezers, "tw", "hidden", !state.hasTweezers);
-  setClass(dom.scopeBtn, "scope", "on", scene3D.telescopeOn);
-  setClass(dom.hideBtn, "hide", "on", state.hiding);
-  const danger = state.warnStage === "alert" || (state.warnStage === "watch" && !state.isFakeTurn);
-  setClass(dom.hideBtn, "hide", "urgent", state.seat === "back" && danger && !state.hiding && (scene3D.telescopeOn || scene3D.grabberActive));
-  setClass(dom.scope, "scopeov", "hidden", !(scene3D.telescopeOn && state.phase === "PLAYING"));
-  // 화면 가장자리 경고
+
   const ws = state.phase === "PLAYING" ? state.warnStage : "writing";
+  const isWatch = ws === "watch" && !state.isFakeTurn;
   setClass(dom.edge, "edge", "alert", ws === "alert");
-  setClass(dom.edge, "edge", "watch", ws === "watch" && !state.isFakeTurn);
+  setClass(dom.edge, "edge", "watch", isWatch);
+  setClass(dom.edge, "edge", "lunge", isWatch && state.isLunge);
   setClass(dom.edge, "edge", "safe", state.questionTimer > 0);
+  setClass(dom.edge, "edge", "countdown", ws === "writing" && state.questionTimer <= 0 && rem <= 10.0 && rem > 0);
+  setClass(dom.edge, "edge", "spurt", ws === "writing" && state.questionTimer <= 0 && rem > 10.0 && state.isSpurt);
+
   eta.setWarning(ws === "watch" && state.isFakeTurn ? "writing" : ws);
-  if (eta.open) setText(dom.etaCashBadge, "etacash", `₩${state.cash.toLocaleString("ko-KR")}`);
+  if (eta.open) setText(dom.etaCashBadge, "etacash", `통장 ₩${state.wallet.toLocaleString("ko-KR")}`);
 }
 
-// 월드에 붙는 DOM (자리 태그 · 장력 게이지 · 락온 링)
 const _pos = (el, x, y) => {
   el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
 };
 function updateProjectedUI() {
   const a = scene3D.getAnchors();
-  const W = window.innerWidth;
-  const H = window.innerHeight;
-  if (state.phase === "SEAT_SELECT") {
-    const clampX = (x) => Math.min(W - 70, Math.max(70, x));
-    _pos(dom.tagFront, clampX(a.frontSeat.x), Math.max(90, Math.min(H - 60, a.frontSeat.y - 40)));
-    _pos(dom.tagBack, clampX(a.backSeat.x), Math.max(90, Math.min(H - 60, a.backSeat.y - 40)));
-    dom.tagFront.classList.toggle("hover", scene3D.hoverSeat === "front");
-    dom.tagBack.classList.toggle("hover", scene3D.hoverSeat === "back");
-  }
-  // 장력 게이지
   const p = scene3D.pull;
   if (state.phase === "PLAYING" && p.active && !p.releasing && a.pullRoot) {
     dom.gauge.classList.remove("hidden");
@@ -399,20 +458,7 @@ function updateProjectedUI() {
   } else if (!dom.gauge.classList.contains("hidden")) {
     dom.gauge.classList.add("hidden");
   }
-  // 락온 링 (망원경)
-  if (state.phase === "PLAYING" && scene3D.telescopeOn && a.lock) {
-    dom.lockRing.classList.remove("hidden");
-    const x = (a.lock.x + a.lock.tx) / 2;
-    const y = (a.lock.y + a.lock.ty) / 2;
-    _pos(dom.lockRing, x, y);
-    let g = a.lock.grade;
-    if (g === "pin") g = state.hasTweezers ? "pin" : "normal";
-    dom.lockRing.className = `lock-ring l-${g}`;
-  } else {
-    dom.lockRing.classList.add("hidden");
-  }
-  // 앞자리 조준 링
-  if (state.phase === "PLAYING" && state.seat === "front" && !scene3D.pull.active && !state.hiding && !eta.open && a.hover) {
+  if (state.phase === "PLAYING" && !scene3D.pull.active && !eta.open && a.hover) {
     dom.frontTarget.classList.remove("hidden");
     const tx = a.hover.x * 0.35 + a.hover.tx * 0.65;
     const ty = a.hover.y * 0.35 + a.hover.ty * 0.65;
@@ -450,7 +496,7 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
     return;
   }
 
-  scene3D.completeStrand(strand, via === "hand" ? scene3D.pull.tip : null, via !== "grabber");
+  scene3D.completeStrand(strand, via === "hand" ? scene3D.pull.tip : null, true);
   state.combo = state.comboTimer > 0 ? state.combo + 1 : 0;
   state.comboTimer = 1.8;
   sound.pluck(strand.grade, state.combo);
@@ -462,11 +508,12 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
   state.pulledByGrade[strand.grade] += 1;
   state.pulledCount += meta.value;
   state.totalPulled += meta.value;
+  state.suspicion = Math.min(100, state.suspicion + 15);
+  state.justPluckedTimer = 0.36;
 
-  const inScope = scene3D.telescopeOn;
   const gold = strand.grade === "gold";
   hitstop(gold ? 70 : strand.grade === "gray" ? 48 : 40);
-  scene3D.addTrauma(inScope ? (gold ? 0.18 : 0.08) : gold ? 0.45 : 0.2);
+  scene3D.addTrauma(gold ? 0.45 : 0.2);
   scene3D.punchFov(gold ? 6 : 3);
   scene3D.squashProf(gold ? 0.76 : 0.87);
   const st = mirror.getStageInfo(state.pulledCount, state.prof.id).stage;
@@ -485,14 +532,29 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
   scene3D.popups.spawn(rootW, txt, cls);
   punch(dom.strandChip);
 
-  if (gold) {
-    eta.addPost("방금 301호 교수님 정수리에서 황금빛 번쩍인 거 뭐임??", "누가 SSR 뽑아간 듯ㅋㅋ", { hot: true });
-    state.goldReactionGrace = 0.38;
-    state.warnStage = "alert";
-    state.warnTimer = 0.36;
+  if (state.warnStage === "pre" || state.warnStage === "alert") {
+    state.warnTimer = Math.min(state.warnTimer, 0.14);
+    state.isLunge = true;
+    state.isLungeForced = true;
     state.isFakeTurn = false;
+    state.goldReactionGrace = 0;
+    scene3D.showProfSpeech("앗!! 방금 확 뽑았지?!", { bg: "#fee2e2", fg: "#991b1b", dur: 1.4 });
+  } else if (gold) {
+    eta.addPost("방금 301호 교수님 정수리에서 황금빛 번쩍인 거 뭐임??", "누가 SSR 뽑아간 듯ㅋㅋ", { hot: true });
+    state.goldReactionGrace = 0.0;
+    state.warnStage = "alert";
+    state.warnTimer = 0.44;
+    state.isFakeTurn = false;
+    state.isLungeForced = true;
     sound.warnAlert();
+    scene3D.showProfSpeech(pickProfLine("gold"), { bg: "#fef3c7", fg: "#92400e", dur: 1.4 });
+  } else if (
+    (state.prof.id === "crybaby" && (state.pulledCount === 20 || state.pulledCount >= 30)) ||
+    rng() < 0.4
+  ) {
+    scene3D.showProfSpeech(pickProfLine("pluck"), { bg: "#ffffff", fg: "#14161c", dur: 1.35 });
   }
+
   if (state.pulledCount >= 10 && !state.milestones.has(10)) {
     state.milestones.add(10);
     eta.addPost("교수님 뒤통수 슬슬 비어 보이는데 나만 느낌?", "벌써 10가닥은 빠진 듯ㅋㅋ");
@@ -502,7 +564,8 @@ function handleStrandSuccess(strand, { via = "hand" } = {}) {
     eta.addPost("교수님 판서하다가 혼자 훌쩍이시는 중;;", "누가 진짜 머리 뽑고 있나 봄 ㄷㄷ", { hot: true });
   }
   if (state.pulledCount >= TARGET_STRANDS && state.phase === "PLAYING") {
-    triggerEnding("grad_kidnap");
+    sound.bellRing();
+    showFinishBanner("🎓 50가닥 완주!!", "교수님이 정교한 손재주에 반했습니다...", "complete", 1350, () => triggerEnding("grad_kidnap"));
     return;
   }
   updateHud();
@@ -514,8 +577,6 @@ function startWigQte() {
   state.wigQteTimer = WIG_QTE_LIMIT;
   input.pointerId = null;
   scene3D.setWigDetached(true);
-  scene3D.setTelescope(false);
-  scene3D.abortGrabber();
   dom.wigQteOverlay.classList.remove("hidden");
   eta.hide();
 }
@@ -543,17 +604,35 @@ function failWigQte() {
   triggerCaught("wig_suspend");
 }
 
+function startCaughtCinematic(endingId) {
+  state.phase = "CAUGHT_CINEMATIC";
+  dom.gauge.classList.add("hidden");
+  dom.frontTarget.classList.add("hidden");
+  dom.edge.className = "edge watch";
+  eta.hide();
+  scene3D.playCaught(endingId);
+  hitstop(100);
+  scene3D.addTrauma(0.7);
+  scene3D.punchFov(8);
+  if (endingId === "window_throw") sound.windowThrow();
+  else if (endingId === "cry_cancel") sound.sob();
+  else sound.turnAround(false);
+  setTimeout(() => triggerEnding(endingId), 1550);
+}
+
 function triggerCaught(forcedEndingId = null) {
   if (state.phase !== "PLAYING" && state.phase !== "WIG_QTE") return;
   input.pointerId = null;
   if (forcedEndingId !== "wig_suspend" && state.items.scapegoat > 0) {
     state.items.scapegoat -= 1;
+    state.save = saveWalletAndItems(state.wallet, state.items);
     state.usedScapegoat = true;
     state.warnStage = "writing";
+    state.isLunge = false;
+    state.isLungeForced = false;
+    state.suspicion = 0;
     state.nextTurnTimer = 3.6;
     scene3D.cancelPullImmediate();
-    scene3D.abortGrabber();
-    scene3D.setTelescope(false);
     scene3D.playCaught("scapegoat");
     sound.turnAround(false);
     scene3D.addTrauma(0.3);
@@ -563,20 +642,33 @@ function triggerCaught(forcedEndingId = null) {
     return;
   }
   const endingId = forcedEndingId || state.prof.caughtEnding;
-  state.phase = "CAUGHT_CINEMATIC";
-  dom.scope.classList.add("hidden");
-  dom.gauge.classList.add("hidden");
-  dom.frontTarget.classList.add("hidden");
-  dom.edge.className = "edge watch";
-  eta.hide();
-  scene3D.playCaught(endingId);
-  hitstop(120);
-  scene3D.addTrauma(0.7);
-  scene3D.punchFov(8);
-  if (endingId === "window_throw") sound.windowThrow();
-  else if (endingId === "cry_cancel") sound.sob();
-  else sound.turnAround(false);
-  setTimeout(() => triggerEnding(endingId), 1650);
+  hitstop(90);
+  sound.turnAround(false);
+  showFinishBanner("🚨 딱 걸렸다!!", "교수님과 눈이 마주쳤습니다…", "caught", 550, () => startCaughtCinematic(endingId));
+}
+
+function consumeLectureTweezers() {
+  if (state.tweezersConsumed) return;
+  state.tweezersConsumed = true;
+  if (state.items.tweezers > 0) {
+    state.items.tweezers = 0;
+    state.hasTweezers = false;
+    state.save = saveWalletAndItems(state.wallet, state.items);
+  }
+}
+
+function openSettlement() {
+  state.phase = "SETTLEMENT";
+  consumeLectureTweezers();
+  scene3D.cancelPullImmediate();
+  scene3D.hideProfSpeech();
+  dom.playHud.classList.add("hidden");
+  dom.wigQteOverlay.classList.add("hidden");
+  dom.finalCountdown.classList.add("hidden");
+  dom.edge.className = "edge";
+  dom.app.classList.remove("hint-drag");
+  state.save = loadSave();
+  eta.show(state, "settlement");
 }
 
 function evaluateNegotiationEnding() {
@@ -593,14 +685,14 @@ function evaluateNegotiationEnding() {
 }
 
 function triggerEnding(endingId, gradeOverride = null) {
-  if (state.phase === "ENDING") return;
+  if (state.phase === "ENDING" && state.lastResultData?.endingId === endingId) return;
   state.phase = "ENDING";
+  consumeLectureTweezers();
   eta.hide();
   scene3D.cancelPullImmediate();
-  scene3D.abortGrabber();
-  scene3D.setTelescope(false);
+  dom.finishOverlay.classList.add("hidden");
   dom.wigQteOverlay.classList.add("hidden");
-  dom.scope.classList.add("hidden");
+  dom.finalCountdown.classList.add("hidden");
   dom.gauge.classList.add("hidden");
   dom.frontTarget.classList.add("hidden");
   dom.playHud.classList.add("hidden");
@@ -612,7 +704,7 @@ function triggerEnding(endingId, gradeOverride = null) {
   const save = recordResult({
     endingId: meta.id,
     strands: state.totalPulled,
-    totalCash: state.cashEarned,
+    totalCash: state.wallet,
     elapsed: state.elapsed,
     hiddenPerfectCover: state.hiddenPerfectCover,
   });
@@ -628,7 +720,6 @@ function triggerEnding(endingId, gradeOverride = null) {
     challengeSummary = won ? `도전장 격파 (${ch.strands}가닥 · ${ch.grade})` : `도전 실패 (상대 ${ch.strands}가닥 · ${ch.grade})`;
   }
 
-  const seatLabel = state.seat === "front" ? "앞자리" : "뒷자리";
   state.lastResultData = {
     endingId: meta.id,
     endingTitle: meta.title,
@@ -639,10 +730,11 @@ function triggerEnding(endingId, gradeOverride = null) {
     totalPulled: state.totalPulled,
     elapsed: state.elapsed,
     cashEarned: state.cashEarned,
+    wallet: state.wallet,
     bestStrands: save.bestStrands,
     unlockedCount: save.unlockedEndings.length,
     profName: state.prof.name,
-    seatLabel,
+    seatLabel: "앞자리",
     usedScapegoat: state.usedScapegoat,
     hiddenPerfectCover: state.hiddenPerfectCover,
     challengeSummary,
@@ -655,10 +747,10 @@ function triggerEnding(endingId, gradeOverride = null) {
   dom.endQuote.textContent = quote;
   dom.endStrands.textContent = String(state.totalPulled);
   dom.endTime.textContent = `${state.elapsed.toFixed(1)}s`;
-  dom.endCash.textContent = formatCash(state.cashEarned);
+  dom.endCash.textContent = formatCash(state.wallet);
   dom.endBest.textContent = String(save.bestStrands);
   dom.endDexCount.textContent = `${save.unlockedEndings.length}/8`;
-  dom.endProfMeta.textContent = `${state.prof.name} · ${seatLabel}`;
+  dom.endProfMeta.textContent = `${state.prof.name} · 앞자리`;
   dom.endChallengeResult.classList.toggle("hidden", !challengeSummary);
   dom.endChallengeResult.textContent = challengeSummary;
   dom.endAchievement.classList.toggle("hidden", !state.hiddenPerfectCover);
@@ -672,35 +764,34 @@ function triggerEnding(endingId, gradeOverride = null) {
   setTimeout(() => sound.stampSlam(meta.good), 380);
 }
 
-// ------------------------------------------------------------ 에타 경제
-function sellGrade(grade, unitPrice) {
-  const count = state.inventory[grade] || 0;
-  if (count <= 0 || state.phase !== "PLAYING") return 0;
-  const earned = count * unitPrice;
-  state.inventory[grade] = 0;
-  state.pulledCount = Math.max(0, state.pulledCount - count * HAIR_GRADES[grade].value);
-  state.cash += earned;
-  state.cashEarned += earned;
-  sound.coinSell();
-  punch(dom.cashChip);
-  updateHud();
-  return earned;
-}
-
-function sellAll(prices) {
+// ------------------------------------------------------------ 에타 정산 · 누적 통장 경제
+function sellAllSettlement(prices) {
   let total = 0;
-  for (const g of ["normal", "gray", "gold"]) total += sellGrade(g, prices[g]);
+  for (const g of ["normal", "gray", "gold"]) {
+    const cnt = state.inventory[g] || 0;
+    if (cnt > 0) total += cnt * (prices[g] || 0);
+  }
+  if (total <= 0) return 0;
+  state.inventory = { normal: 0, gray: 0, gold: 0 };
+  state.pulledCount = 0;
+  state.soldThisRound = true;
+  state.wallet += total;
+  state.cashEarned += total;
+  state.save = saveWalletAndItems(state.wallet, state.items, total);
+  sound.coinSell();
+  updateHud();
   return total;
 }
 
 function buyItem(id) {
+  const allowed = state.phase === "TITLE" || state.phase === "SETTLEMENT" || state.phase === "ENDING";
   const item = SHOP_ITEMS.find((i) => i.id === id);
-  if (!item || state.cash < item.price || state.items[id] > 0 || state.phase !== "PLAYING") return false;
-  state.cash -= item.price;
+  if (!allowed || !item || state.wallet < item.price || state.items[id] > 0) return false;
+  state.wallet -= item.price;
   state.items[id] = 1;
   if (id === "tweezers") state.hasTweezers = true;
+  state.save = saveWalletAndItems(state.wallet, state.items);
   sound.buyItem();
-  punch(dom.cashChip);
   updateHud();
   return true;
 }
@@ -709,12 +800,16 @@ function useQuestionChance() {
   if (state.items.question <= 0 || state.phase !== "PLAYING") return;
   sound.unlock();
   state.items.question -= 1;
+  state.save = saveWalletAndItems(state.wallet, state.items);
   state.questionTimer = 3.5;
   state.warnStage = "writing";
   state.warnTimer = 0;
   state.isFakeTurn = false;
+  state.isLunge = false;
+  state.isLungeForced = false;
   sound.buyItem();
   showBanner("질문 찬스 3.5s", "safe", 1400);
+  scene3D.showProfSpeech(pickProfLine("question"), { bg: "#dcfce7", fg: "#14532d", dur: 2.0 });
   updateHud();
 }
 
@@ -737,29 +832,9 @@ function openEta(tab = null) {
   sound.unlock();
   sound.uiTap();
   state.save = loadSave();
+  state.wallet = state.save.wallet || 0;
+  state.items = { ...state.save.ownedItems };
   eta.show(state, tab);
-}
-
-function fireGrabber() {
-  if (scene3D.grabberActive) return;
-  const target = scene3D.locked;
-  const aim = scene3D.getAimWorld(new scene3D.camera.position.constructor());
-  const ok = scene3D.launchGrabber(target, aim, (s) => {
-    if (state.phase !== "PLAYING") return;
-    if (s && !s.pulled) {
-      sound.grabberSnap();
-      if (s.grade !== "pin") scene3D.carryStrand(s);
-      handleStrandSuccess(s, { via: "grabber" });
-      if (state.phase === "PLAYING") sound.grabberRetract();
-    } else {
-      sound.grabberMiss();
-      scene3D.addTrauma(0.06);
-      scene3D.popups.spawn(aim, "헛손질", "miss");
-      state.combo = 0;
-      state.comboTimer = 0;
-    }
-  });
-  if (ok) sound.grabberExtend();
 }
 
 dom.glCanvas.addEventListener("pointerdown", (e) => {
@@ -770,51 +845,34 @@ dom.glCanvas.addEventListener("pointerdown", (e) => {
   input.downT = performance.now();
   input.moved = 0;
 
-  if (state.phase === "SEAT_SELECT") {
-    const seat = scene3D.pickSeat(e.clientX, e.clientY);
-    if (seat) selectSeat(seat);
-    return;
-  }
   if (state.phase === "WIG_QTE") {
     completeWigQte();
     return;
   }
   if (state.phase !== "PLAYING") return;
 
-  if (!scene3D.telescopeOn && !state.hiding && scene3D.hitTestIpad(e.clientX, e.clientY)) {
-    openEta();
-    return;
+  if (input.type !== "mouse") {
+    input.hoverX = -1;
+    input.hoverY = -1;
   }
-
-  if (state.seat === "front") {
-    if (input.type !== "mouse") {
-      input.hoverX = -1;
-      input.hoverY = -1;
-    }
-    const radius = input.type === "mouse" ? 54 : 78;
-    const s = scene3D.pickStrandScreen(e.clientX, e.clientY, radius);
-    if (!s) return;
-    input.pointerId = e.pointerId;
-    input.lastStretchStep = 0;
-    scene3D.setHoverStrand(s);
-    scene3D.beginPull(s);
-    scene3D.pullToScreen(e.clientX, e.clientY);
-    if (s.grade === "pin") {
-      sound.pinWarn();
-      const rw = scene3D.strandRootWorld(s, new scene3D.camera.position.constructor());
-      scene3D.popups.spawn(rw, "⚠️ 가발핀!", "pin");
-    } else {
-      sound.stretch(0.05);
-    }
-    try {
-      dom.glCanvas.setPointerCapture(e.pointerId);
-    } catch (_) {}
-  } else if (scene3D.telescopeOn) {
-    input.pointerId = e.pointerId;
-    try {
-      dom.glCanvas.setPointerCapture(e.pointerId);
-    } catch (_) {}
+  const radius = input.type === "mouse" ? 54 : 78;
+  const s = scene3D.pickStrandScreen(e.clientX, e.clientY, radius);
+  if (!s) return;
+  input.pointerId = e.pointerId;
+  input.lastStretchStep = 0;
+  scene3D.setHoverStrand(s);
+  scene3D.beginPull(s);
+  scene3D.pullToScreen(e.clientX, e.clientY);
+  if (s.grade === "pin") {
+    sound.pinWarn();
+    const rw = scene3D.strandRootWorld(s, new scene3D.camera.position.constructor());
+    scene3D.popups.spawn(rw, "⚠️ 가발핀!", "pin");
+  } else {
+    sound.stretch(0.05);
   }
+  try {
+    dom.glCanvas.setPointerCapture(e.pointerId);
+  } catch (_) {}
 });
 
 dom.glCanvas.addEventListener("pointermove", (e) => {
@@ -828,27 +886,10 @@ dom.glCanvas.addEventListener("pointermove", (e) => {
     input.hoverX = -1;
     input.hoverY = -1;
   }
-  if (state.phase === "SEAT_SELECT") {
-    scene3D.hoverSeat = scene3D.pickSeat(x, y);
-    dom.glCanvas.style.cursor = scene3D.hoverSeat ? "pointer" : "";
-    return;
-  }
   if (state.phase !== "PLAYING") return;
 
-  if (state.seat === "front") {
-    if (input.pointerId === e.pointerId && scene3D.pull.active) {
-      scene3D.pullToScreen(x, y);
-    }
-  } else if (scene3D.telescopeOn) {
-    if (input.pointerId === e.pointerId) {
-      input.moved += Math.abs(x - input.lastX) + Math.abs(y - input.lastY);
-      if (e.pointerType !== "mouse") scene3D.aimBy(x - input.lastX, y - input.lastY);
-    }
-    if (e.pointerType === "mouse") {
-      const W = window.innerWidth;
-      const H = window.innerHeight;
-      scene3D.aimAbsolute((x - W / 2) / (W * 0.38), -(y - H / 2) / (H * 0.38));
-    }
+  if (input.pointerId === e.pointerId && scene3D.pull.active) {
+    scene3D.pullToScreen(x, y);
   }
   input.lastX = x;
   input.lastY = y;
@@ -858,15 +899,13 @@ function endPointer(e) {
   if (input.pointerId !== e.pointerId) return;
   input.pointerId = null;
   if (state.phase !== "PLAYING") return;
-  if (state.seat === "front") {
-    if (scene3D.pull.active && !scene3D.pull.releasing) {
-      if (scene3D.pull.tension > 0.18) sound.snapBack();
-      scene3D.releasePull();
+  if (scene3D.pull.active && !scene3D.pull.releasing) {
+    const prevT = scene3D.pull.tension;
+    if (prevT > 0.18) sound.snapBack();
+    scene3D.releasePull();
+    if (prevT > 0.48 && state.warnStage === "writing") {
+      scene3D.showProfSpeech("…응?", { bg: "#ffffff", fg: "#14161c", dur: 0.9 });
     }
-  } else if (scene3D.telescopeOn && e.type === "pointerup") {
-    const dt = performance.now() - input.downT;
-    const isTap = input.type === "mouse" ? input.moved < 40 : input.moved < 14 && dt < 380;
-    if (isTap) fireGrabber();
   }
 }
 dom.glCanvas.addEventListener("pointerup", endPointer);
@@ -886,33 +925,26 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && input.pointerId !== null) endPointer({ pointerId: input.pointerId, type: "pointercancel" });
 });
 
-// 앞자리 마우스 호버: 매 프레임 가장 가까운 가닥 하이라이트
 function updateHover() {
-  if (state.phase !== "PLAYING" || state.hiding || eta.open) {
+  if (state.phase !== "PLAYING" || eta.open) {
     scene3D.setHoverStrand(null);
-    scene3D.ipadHover = false;
     return;
   }
-  const overIpad = !scene3D.telescopeOn && input.hoverX >= 0 && scene3D.hitTestIpad(input.hoverX, input.hoverY);
-  scene3D.ipadHover = overIpad;
-  if (state.seat === "front") {
-    if (scene3D.pull.active) {
-      dom.glCanvas.style.cursor = "grabbing";
-      return;
-    }
-    const s = input.type === "mouse" && input.hoverX >= 0 && !overIpad ? scene3D.pickStrandScreen(input.hoverX, input.hoverY, 54) : null;
-    scene3D.setHoverStrand(s);
-    dom.glCanvas.style.cursor = overIpad ? "pointer" : s ? "grab" : "";
-  } else {
-    scene3D.setHoverStrand(null);
-    dom.glCanvas.style.cursor = scene3D.telescopeOn ? "crosshair" : overIpad ? "pointer" : "";
+  if (scene3D.pull.active) {
+    dom.glCanvas.style.cursor = "grabbing";
+    return;
   }
+  const s = input.type === "mouse" && input.hoverX >= 0 ? scene3D.pickStrandScreen(input.hoverX, input.hoverY, 54) : null;
+  scene3D.setHoverStrand(s);
+  dom.glCanvas.style.cursor = s ? "grab" : "";
 }
 
 // ------------------------------------------------------------ 버튼
 dom.enterClassBtn.addEventListener("click", enterClassroom);
 dom.retryBtn.addEventListener("click", enterClassroom);
+dom.openShopTitleBtn.addEventListener("click", () => openEta("shop"));
 dom.openDexTitleBtn.addEventListener("click", () => openEta("dex"));
+dom.endShopBtn.addEventListener("click", () => openEta("shop"));
 dom.endDexBtn.addEventListener("click", () => openEta("dex"));
 const onMute = () => {
   sound.unlock();
@@ -922,54 +954,12 @@ const onMute = () => {
 };
 dom.muteTitleBtn.addEventListener("click", onMute);
 dom.muteHudBtn.addEventListener("click", onMute);
-dom.tagFront.addEventListener("click", () => selectSeat("front"));
-dom.tagBack.addEventListener("click", () => selectSeat("back"));
-for (const [el, k] of [
-  [dom.tagFront, "front"],
-  [dom.tagBack, "back"],
-]) {
-  el.addEventListener("pointerenter", () => (scene3D.hoverSeat = k));
-  el.addEventListener("pointerleave", () => (scene3D.hoverSeat = null));
-}
-
-function toggleScope() {
-  if (state.phase !== "PLAYING" || state.seat !== "back") return;
-  sound.unlock();
-  sound.uiTap();
-  if (state.hiding) {
-    state.hiding = false;
-    scene3D.setHiding(false);
-  }
-  const on = !scene3D.telescopeOn;
-  scene3D.setTelescope(on);
-  if (on && !state.everScoped) {
-    state.everScoped = true;
-    dom.scopeBtn.classList.remove("nudge");
-  }
-  if (!on) scene3D.abortGrabber();
-  updateHud();
-}
-
-function toggleHide() {
-  if (state.phase !== "PLAYING" || state.seat !== "back") return;
-  sound.unlock();
-  state.hiding = !state.hiding;
-  scene3D.setHiding(state.hiding);
-  if (state.hiding) {
-    scene3D.abortGrabber();
-    sound.sitDown();
-  } else sound.uiTap();
-  updateHud();
-}
-
-dom.scopeBtn.addEventListener("click", toggleScope);
-dom.hideBtn.addEventListener("click", toggleHide);
 dom.useQuestionBtn.addEventListener("click", useQuestionChance);
 dom.earlyNegoBtn.addEventListener("click", () => {
   if (state.phase !== "PLAYING" || state.pulledCount < EARLY_NEGO_MIN) return;
   sound.bellRing();
   const { endingId, gradeOverride } = evaluateNegotiationEnding();
-  triggerEnding(endingId, gradeOverride);
+  showFinishBanner("🤝 성적 협상 요청!!", "모은 가닥으로 교수님과 협상에 들어갑니다", "nego", 950, () => triggerEnding(endingId, gradeOverride));
 });
 dom.wigReattachBtn.addEventListener("pointerdown", (e) => {
   e.preventDefault();
@@ -999,13 +989,7 @@ dom.savePngBtn.addEventListener("click", async () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && state.phase === "PLAYING" && state.seat === "back") {
-    e.preventDefault();
-    toggleScope();
-  } else if ((e.code === "KeyH" || e.code === "ArrowDown") && state.phase === "PLAYING" && state.seat === "back") {
-    e.preventDefault();
-    toggleHide();
-  } else if (e.code === "Escape" && eta.open) {
+  if (e.code === "Escape" && eta.open && state.phase !== "SETTLEMENT") {
     eta.hide();
   } else if (e.code === "Enter" && state.phase === "TITLE") {
     enterClassroom();
@@ -1014,7 +998,7 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("resize", () => scene3D.resize(window.innerWidth, window.innerHeight));
 
-// ------------------------------------------------------------ 교수님 AI (3단 경고)
+// ------------------------------------------------------------ 교수님 AI (긴장감 · 의심도 · 들이대기)
 function tickProfessorAI(dt) {
   if (state.questionTimer > 0) {
     state.questionTimer = Math.max(0, state.questionTimer - dt);
@@ -1036,19 +1020,33 @@ function tickProfessorAI(dt) {
     }
   }
   if (state.questionTimer > 0) return;
+
   if (state.warnStage === "writing") {
+    if (state.suspicion >= 65 && state.calmLockTimer <= 0) {
+      state.warnStage = "alert";
+      state.warnTimer = 0.38;
+      state.isFakeTurn = false;
+      state.isLungeForced = true;
+      state.suspicion = 45;
+      sound.warnAlert();
+      scene3D.showProfSpeech(pickProfLine("alert"), { bg: "#fff3cd", fg: "#14161c", dur: 1.1 });
+      return;
+    }
     state.nextTurnTimer -= dt * (state.isSpurt ? 1.55 : 1);
     if (state.nextTurnTimer <= 0) {
       state.warnStage = "pre";
-      state.warnTimer = 0.32;
+      state.warnTimer = 0.22;
     }
   } else if (state.warnStage === "pre") {
     state.warnTimer -= dt;
     if (state.warnTimer <= 0) {
       state.warnStage = "alert";
-      state.warnTimer = state.seat === "front" ? state.prof.warnFront : state.prof.warnBack;
-      state.isFakeTurn = rng() < state.prof.fakeChance;
+      state.warnTimer = state.isSpurt ? state.prof.warnFrontSpurt : state.prof.warnFront;
+      state.isFakeTurn = state.isLungeForced ? false : rng() < state.prof.fakeChance;
       sound.warnAlert();
+      if (rng() < 0.75) {
+        scene3D.showProfSpeech(pickProfLine("alert"), { bg: "#fff3cd", fg: "#14161c", dur: 1.1 });
+      }
     }
   } else if (state.warnStage === "alert") {
     state.warnTimer -= dt;
@@ -1056,25 +1054,47 @@ function tickProfessorAI(dt) {
       state.warnStage = "watch";
       const [a, b] = state.prof.watchDur;
       state.warnTimer = state.isFakeTurn ? 0.85 : rngRange(a, b);
+      const lungeProb = state.isSpurt || state.pulledCount >= 15 ? 0.65 : 0.42;
+      state.isLunge = !state.isFakeTurn && (state.isLungeForced || state.suspicion >= 50 || rng() < lungeProb);
+      state.isLungeForced = false;
       sound.turnAround(state.isFakeTurn);
-      if (!state.isFakeTurn) scene3D.addTrauma(0.12);
+      if (state.isFakeTurn) {
+        scene3D.showProfSpeech(pickProfLine("fake"), { bg: "#ffffff", fg: "#14161c", dur: 1.1 });
+      } else if (state.isLunge) {
+        sound.lungeSting();
+        hitstop(60);
+        scene3D.rig.fovPunch = -6;
+        scene3D.addTrauma(0.42);
+        scene3D.showProfSpeech(pickProfLine("lunge"), { bg: "#fee2e2", fg: "#991b1b", dur: 1.8 });
+      } else {
+        scene3D.addTrauma(0.12);
+        scene3D.showProfSpeech(pickProfLine("watch"), { bg: "#ffffff", fg: "#14161c", dur: 1.4 });
+      }
     }
   } else if (state.warnStage === "watch") {
     state.warnTimer -= dt;
     if (state.goldReactionGrace > 0) state.goldReactionGrace -= dt;
+    if (!state.isFakeTurn) sound.heartbeat(state.isLunge ? 0.95 : 0.65);
     if (!state.isFakeTurn && state.goldReactionGrace <= 0) {
-      const frontCaught = state.seat === "front" && scene3D.pull.active && !scene3D.pull.releasing;
-      const backCaught = state.seat === "back" && !state.hiding && (scene3D.telescopeOn || scene3D.grabberActive);
-      if (frontCaught || backCaught) {
+      const handExposed = scene3D.pull.active && (!scene3D.pull.releasing || scene3D.pull.releaseT < 0.22);
+      if (handExposed || state.justPluckedTimer > 0) {
         triggerCaught();
         return;
       }
     }
     if (state.warnTimer <= 0) {
+      const survivedLunge = state.isLunge && !state.isFakeTurn;
       state.warnStage = "writing";
       const [a, b] = state.prof.turnInterval;
       state.nextTurnTimer = rngRange(a, b);
       state.isFakeTurn = false;
+      state.isLunge = false;
+      if (survivedLunge) {
+        state.suspicion = Math.min(state.suspicion, 12);
+        scene3D.showProfSpeech(pickProfLine("survive"), { bg: "#ffffff", fg: "#14161c", dur: 1.4 });
+        const hp = scene3D.prof.head.getWorldPosition(new scene3D.camera.position.constructor());
+        scene3D.popups.spawn(hp, "휴… 살았다!", "safe");
+      }
     }
   }
 }
@@ -1096,12 +1116,33 @@ function frame(ts) {
   if (state.phase === "PLAYING") {
     state.elapsed += gdt;
     if (state.comboTimer > 0) state.comboTimer -= dt;
+    if (state.justPluckedTimer > 0) state.justPluckedTimer = Math.max(0, state.justPluckedTimer - gdt);
+    if (state.calmLockTimer > 0) state.calmLockTimer = Math.max(0, state.calmLockTimer - gdt);
+
+    // 망설임 / 의심도 축적
+    if (scene3D.pull.active && !scene3D.pull.releasing && scene3D.pull.tension > 0.15) {
+      state.hesitateTime += gdt;
+      if (state.hesitateTime >= 0.75) {
+        if (!state.hesitateWarned) {
+          state.hesitateWarned = true;
+          scene3D.profAnim.headJerk = 0.7;
+          scene3D.showProfSpeech("…어? 누가 손대나?", { bg: "#fef3c7", fg: "#14161c", dur: 1.2 });
+        }
+        state.suspicion = Math.min(100, state.suspicion + 28 * gdt);
+      }
+    } else {
+      state.hesitateTime = 0;
+      state.hesitateWarned = false;
+      if (state.warnStage === "writing") state.suspicion = Math.max(0, state.suspicion - 9 * gdt);
+    }
+
     if (state.elapsed >= SPURT_TIME && !state.spurtAnnounced) {
       state.spurtAnnounced = true;
       state.isSpurt = true;
       sound.overtimeAlert();
-      showBanner("스퍼트", "spurt", 1500);
-      eta.addPost("종 치기 20분 전 스퍼트!! 시세 폭등ㄷㄷ", "지금 팔면 개이득", { hot: true });
+      showBanner("🔥 막판 20초!! 스퍼트!", "spurt", 1500);
+      scene3D.showProfSpeech(pickProfLine("spurt"), { bg: "#fee2e2", fg: "#991b1b", dur: 1.5 });
+      eta.addPost("종 치기 20분 전 스퍼트!! 교수님 판서 속도 미쳤음ㄷㄷ", "마지막 기회다!", { hot: true });
     }
     if (state.elapsed >= OVERTIME_TRIGGER_TIME && !state.overtimeTriggered) {
       state.overtimeTriggered = true;
@@ -1112,6 +1153,27 @@ function frame(ts) {
         eta.addPost("아 교수님 연장 수업 실화냐 ㅠㅠ (+10분)", "집에 좀 가자고요…");
       }
     }
+
+    // 마지막 10초 카운트다운
+    const rem = Math.max(0, state.duration - state.elapsed);
+    if (rem <= 10.0 && rem > 0) {
+      const sec = Math.max(1, Math.min(10, Math.ceil(rem)));
+      if (sec !== state.lastCountdownSec) {
+        state.lastCountdownSec = sec;
+        dom.finalCountdown.textContent = String(sec);
+        dom.finalCountdown.classList.remove("hidden", "pop");
+        dom.finalCountdown.classList.toggle("urgent", sec <= 3);
+        void dom.finalCountdown.offsetWidth;
+        dom.finalCountdown.classList.add("pop");
+        sound.clockTick(sec);
+        sound.heartbeat(sec <= 3 ? 1.05 : 0.72);
+        scene3D.addTrauma(sec <= 3 ? 0.14 : 0.06);
+        scene3D.kickWallClock(sec <= 3 ? 1.0 : 0.65);
+      }
+    } else if (!dom.finalCountdown.classList.contains("hidden")) {
+      dom.finalCountdown.classList.add("hidden");
+    }
+
     tickProfessorAI(gdt);
 
     // 앞자리 장력 100% → 뿅!
@@ -1120,6 +1182,7 @@ function frame(ts) {
       const step = Math.floor(p.tension * 8);
       if (step > input.lastStretchStep) sound.stretch(p.tension);
       input.lastStretchStep = step;
+      if (p.tension > 0.55) sound.heartbeat(0.55 + p.tension * 0.45);
       if (p.tension >= 1) {
         const tip = p.tip.clone();
         const s = scene3D.popPull();
@@ -1131,11 +1194,8 @@ function frame(ts) {
 
     if (state.elapsed >= state.duration && state.phase === "PLAYING") {
       sound.bellRing();
-      if (state.cash >= TUITION_GOAL && state.pulledCount < 48) triggerEnding("eta_rich");
-      else {
-        const { endingId, gradeOverride } = evaluateNegotiationEnding();
-        triggerEnding(endingId, gradeOverride);
-      }
+      hitstop(110);
+      showFinishBanner("🔔 수업 종료!!", `수확한 ${state.pulledCount}가닥 정산으로 이동합니다`, "bell", 1350, openSettlement);
     }
   } else if (state.phase === "WIG_QTE") {
     state.wigQteTimer -= dt;
@@ -1146,9 +1206,8 @@ function frame(ts) {
 
   state.mirrorStage = mirror.getStageInfo(state.pulledCount, state.prof.id).stage;
   state.ipadUnread = eta.unreadFeed;
-  eta.update(gdt, state);
   ipadRedraw += dt;
-  if (ipadRedraw >= 0.4 && scene3D.ipad.group.visible) {
+  if (ipadRedraw >= 0.6 && scene3D.ipad.group.visible) {
     ipadRedraw = 0;
     scene3D.updateIpadTexture(eta.getIpadPreviewSummary(), state.warnStage);
   }
@@ -1158,6 +1217,8 @@ function frame(ts) {
     warnStage: state.warnStage,
     isFakeTurn: state.isFakeTurn,
     isSpurt: state.isSpurt,
+    remaining: Math.max(0, state.duration - state.elapsed),
+    isLunge: state.phase === "PLAYING" && state.warnStage === "watch" && state.isLunge && !state.isFakeTurn,
     etaOpen: eta.open,
     wigOff: state.wigOff,
   });
@@ -1187,20 +1248,26 @@ window.__GAME__ = {
     seat: state.seat,
     elapsed: Number(state.elapsed.toFixed(2)),
     duration: state.duration,
+    remaining: Number(Math.max(0, state.duration - state.elapsed).toFixed(2)),
     pulledCount: state.pulledCount,
     totalPulled: state.totalPulled,
     inventory: { ...state.inventory },
-    cash: state.cash,
+    wallet: state.wallet,
     cashEarned: state.cashEarned,
+    items: { ...state.items },
+    hasTweezers: state.hasTweezers,
     warnStage: state.warnStage,
-    telescopeOn: scene3D.telescopeOn,
-    grabberActive: scene3D.grabberActive,
-    hiding: state.hiding,
+    isLunge: state.isLunge,
+    suspicion: Number(state.suspicion.toFixed(1)),
     etaOpen: eta.open,
     combo: state.combo,
     tension: Number(scene3D.pull.tension.toFixed(2)),
     pulling: scene3D.pull.active && !scene3D.pull.releasing,
-    locked: scene3D.locked ? scene3D.locked.grade : null,
+    releasing: scene3D.pull.active && scene3D.pull.releasing,
+    releaseT: Number((scene3D.pull.releaseT || 0).toFixed(3)),
+    profZ: Number(scene3D.prof.root.position.z.toFixed(3)),
+    profBubbleVisible: !!scene3D.profBubble?.visible,
+    profBubbleText: scene3D.profBubble?.userData?.text || "",
     unlockedEndings: [...state.save.unlockedEndings],
     achievements: [...state.save.achievements],
     usedScapegoat: state.usedScapegoat,
@@ -1212,7 +1279,13 @@ window.__GAME__ = {
     wigOff: state.wigOff,
     anchors: scene3D.getAnchors(),
   }),
-  // 화면에 보이는 가닥 하나의 화면 좌표 (뿌리 x,y / 끝 tx,ty)
+  getVisibleCount: () => {
+    const total = scene3D.strands.length;
+    const nonPinUnpulled = scene3D.strands.filter((s) => !s.pulled && s.grade !== "pin").length;
+    const nonPinVisible = scene3D.strands.filter((s) => !s.pulled && s.grade !== "pin" && s.screen.vis).length;
+    const pinVisible = scene3D.strands.filter((s) => !s.pulled && s.grade === "pin" && s.screen.vis).length;
+    return { total, nonPinUnpulled, nonPinVisible, pinVisible };
+  },
   strandScreen: (grade = null) => {
     const list = scene3D.strands.filter((s) => !s.pulled && s.screen.vis && (!grade || s.grade === grade));
     if (!list.length) return null;
@@ -1228,37 +1301,81 @@ window.__GAME__ = {
     handleStrandSuccess(s, { via: "test" });
     return true;
   },
-  setAim: (x, y) => {
-    scene3D.aimAbsolute(x, y);
-    return true;
-  },
   getMirrorStage: () => mirror.lastStage,
-  advanceTime: (sec) => {
-    state.elapsed = Math.min(state.duration - 0.1, state.elapsed + sec);
+  setElapsed: (sec) => {
+    state.elapsed = Math.max(0, Math.min(state.duration - 0.05, sec));
+    if (state.elapsed >= SPURT_TIME) {
+      state.spurtAnnounced = true;
+      state.isSpurt = true;
+    }
+    if (state.elapsed >= OVERTIME_TRIGGER_TIME) {
+      state.overtimeTriggered = true;
+    }
+    updateHud(true);
   },
   triggerBellEnd: () => {
     state.elapsed = state.duration;
   },
-  forceWarn: (stage) => {
-    state.warnStage = stage;
-    state.warnTimer = 2;
+  forceLunge: (dur = 2.0) => {
+    state.warnStage = "watch";
+    state.warnTimer = dur;
     state.isFakeTurn = false;
+    state.isLunge = true;
     state.goldReactionGrace = 0;
+    sound.lungeSting();
+    scene3D.rig.fovPunch = -6;
+    scene3D.addTrauma(0.35);
+    scene3D.showProfSpeech(pickProfLine("lunge"), { bg: "#fee2e2", fg: "#991b1b", dur: 1.8 });
+    updateHud(true);
+  },
+  forceAlert: (dur = 0.5, lunge = true) => {
+    state.warnStage = "alert";
+    state.warnTimer = dur;
+    state.isFakeTurn = false;
+    state.isLungeForced = lunge;
+    updateHud(true);
+  },
+  forceWatch: (dur = 1.2, lunge = false) => {
+    state.warnStage = "watch";
+    state.warnTimer = dur;
+    state.isFakeTurn = false;
+    state.isLunge = lunge;
+    state.goldReactionGrace = 0;
+    updateHud(true);
   },
   calmProfessor: (sec = 30) => {
     state.warnStage = "writing";
+    state.isLunge = false;
+    state.isLungeForced = false;
+    state.suspicion = 0;
+    state.justPluckedTimer = 0;
+    state.calmLockTimer = sec;
     state.nextTurnTimer = sec;
+    scene3D.hideProfSpeech();
+    updateHud(true);
   },
-  giveCash: (n) => {
-    state.cash += n;
-    state.cashEarned += n;
+  setWallet: (n) => {
+    state.wallet = Math.max(0, Math.round(n));
+    state.save = saveWalletAndItems(state.wallet, state.items);
+    if (eta.open) eta.render();
+    updateHud(true);
   },
   camInfo: () => {
     const r = scene3D.rig;
     const f = (v) => [v.x, v.y, v.z].map((n) => +n.toFixed(3));
-    return { mode: r.mode, pos: f(scene3D.camera.position), base: f(r.basePos), look: f(r.look), fov: +scene3D.camera.fov.toFixed(2), fovBase: r.fovBase, lean: +r.lean.toFixed(3), zoom: +r.zoom.toFixed(3), punch: +r.fovPunch.toFixed(3), ipad: f(scene3D.ipad.group.position), trauma: +scene3D.shake.trauma.toFixed(3) };
+    return {
+      mode: r.mode,
+      pos: f(scene3D.camera.position),
+      base: f(r.basePos),
+      look: f(r.look),
+      fov: +scene3D.camera.fov.toFixed(2),
+      fovBase: r.fovBase,
+      lean: +r.lean.toFixed(3),
+      zoom: +r.zoom.toFixed(3),
+      punch: +r.fovPunch.toFixed(3),
+      trauma: +scene3D.shake.trauma.toFixed(3),
+    };
   },
-  hitIpad: (x, y) => ({ hit: scene3D.hitTestIpad(x, y), el: (document.elementFromPoint(x, y) || {}).id || "" }),
   renderInfo: () => ({ ...scene3D.renderer.info.render, geometries: scene3D.renderer.info.memory.geometries, textures: scene3D.renderer.info.memory.textures }),
 };
 
