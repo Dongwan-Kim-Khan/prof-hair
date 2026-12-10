@@ -658,16 +658,17 @@ export function makeGrabber(links = 11) {
 }
 
 // ---------- 말풍선 스프라이트 ----------
-export function drawSpeechBubble(c, text, { bg = "#ffffff", fg = "#14161c" } = {}) {
+export function drawSpeechBubble(c, text, { bg = "#ffffff", fg = "#14161c", tail = "down" } = {}) {
   const w = c.width;
   const h = c.height;
   const ctx = c.getContext("2d");
   ctx.clearRect(0, 0, w, h);
 
+  const up = tail === "up";
   const bx = 14;
-  const by = 10;
+  const by = up ? 38 : 10;
   const bw = w - 28;
-  const bh = h - 46;
+  const bh = h - 50;
   const rad = 32;
 
   ctx.fillStyle = "rgba(15, 20, 28, 0.32)";
@@ -683,16 +684,20 @@ export function drawSpeechBubble(c, text, { bg = "#ffffff", fg = "#14161c" } = {
   ctx.fill();
   ctx.stroke();
 
+  // 꼬리: 아래(기본) 또는 위(머리 밑에 붙일 때)
+  const baseY = up ? by : by + bh;
+  const tipY = up ? 6 : h - 6;
+  const inset = up ? 3 : -3;
   ctx.beginPath();
-  ctx.moveTo(w * 0.44, by + bh - 3);
-  ctx.lineTo(w * 0.5, h - 6);
-  ctx.lineTo(w * 0.56, by + bh - 3);
+  ctx.moveTo(w * 0.44, baseY + inset);
+  ctx.lineTo(w * 0.5, tipY);
+  ctx.lineTo(w * 0.56, baseY + inset);
   ctx.closePath();
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(w * 0.44, by + bh);
-  ctx.lineTo(w * 0.5, h - 6);
-  ctx.lineTo(w * 0.56, by + bh);
+  ctx.moveTo(w * 0.44, baseY);
+  ctx.lineTo(w * 0.5, tipY);
+  ctx.lineTo(w * 0.56, baseY);
   ctx.stroke();
 
   const s = String(text || "").trim();

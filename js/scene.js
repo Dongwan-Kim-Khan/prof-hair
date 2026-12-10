@@ -1313,7 +1313,7 @@ export class ClassroomScene {
   showProfSpeech(text, { bg = "#ffffff", fg = "#14161c", dur = 1.6 } = {}) {
     if (!this.profBubble) return;
     const ud = this.profBubble.userData;
-    drawSpeechBubble(ud.canvas, text, { bg, fg });
+    drawSpeechBubble(ud.canvas, text, { bg, fg, tail: "up" });
     ud.tex.needsUpdate = true;
     ud.text = text;
     this.profBubble.visible = true;
@@ -2055,18 +2055,25 @@ export class ClassroomScene {
       }
     }
     if (!sp.visible) return;
-    const isLunge = st.warnStage === "watch" && !!st.isLunge && !st.isFakeTurn && st.phase === "PLAYING";
-    this.prof.head.getWorldPosition(_v1);
-    _v1.project(this.camera);
-    const nx = isLunge ? clamp(_v1.x, -0.22, 0.22) : clamp(_v1.x + 0.22, -0.34, 0.34);
-    const ny = isLunge ? clamp(_v1.y - 0.52, -0.58, -0.38) : clamp(_v1.y + 0.36, -0.32, 0.56);
+    // 말풍선은 머리(머리카락) 아래, 등·어깨 위에 둔다 → 뽑을 머리카락을 가리지 않음
     const dist = 1.65;
-    _v2.set(nx, ny, 0.5).unproject(this.camera).sub(this.camera.position).normalize();
-    sp.position.copy(this.camera.position).addScaledVector(_v2, dist);
     const worldH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     const worldW = worldH * this.camera.aspect;
-    const bw = Math.min(1.42, worldW * 0.72);
-    sp.scale.set(bw, bw * 0.25, 1);
+    const bw = Math.min(1.12, worldW * 0.72);
+    const bh = bw * 0.25;
+    sp.scale.set(bw, bh, 1);
+    const head = this.prof.head;
+    head.getWorldPosition(_v1);
+    head.getWorldScale(_v3);
+    const headR = 0.34 * _v3.y;
+    const hx = _v4.copy(_v1).project(this.camera).x;
+    _v1.y -= headR;
+    _v1.project(this.camera); // 머리 아랫부분(턱·목) 화면 위치
+    const halfH = bh / worldH; // NDC 기준 말풍선 반 높이
+    const nx = clamp(hx, -0.3, 0.3);
+    const ny = clamp(_v1.y - 0.03 - halfH, -0.92 + halfH, 0.6);
+    _v2.set(nx, ny, 0.5).unproject(this.camera).sub(this.camera.position).normalize();
+    sp.position.copy(this.camera.position).addScaledVector(_v2, dist);
   }
 
   _updateStudents(dt) {

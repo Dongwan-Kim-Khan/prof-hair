@@ -500,6 +500,7 @@ svg {
 }
 #hudClock {
   min-width: 2.6em;
+  font-variant-numeric: tabular-nums;
 }
 #hudStrands {
   min-width: 1.2em;
@@ -1431,8 +1432,18 @@ svg {
   margin: 4px 0 0;
   font-family: var(--display);
   font-weight: 400;
-  font-size: clamp(28px, 6vmin, 40px);
+  font-size: clamp(26px, 5.6vmin, 38px);
   line-height: 1.1;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.report-title-sub {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--ui);
+  font-weight: 800;
+  font-size: 0.48em;
+  opacity: 0.75;
 }
 .stamp {
   --stamp: #16a34a;
@@ -1452,6 +1463,13 @@ svg {
 }
 .stamp.long {
   font-size: 34px;
+}
+.stamp.zero {
+  font-family: var(--num);
+  font-weight: 600;
+  font-size: 70px;
+  line-height: 1;
+  padding-top: 0.12em;
 }
 .ending.slam .stamp {
   animation: stampSlam 0.5s 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both;
@@ -1477,6 +1495,7 @@ svg {
   font-weight: 800;
   font-size: 17px;
   line-height: 1.4;
+  word-break: keep-all;
 }
 .report-stats {
   display: grid;

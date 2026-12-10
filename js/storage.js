@@ -203,8 +203,16 @@ export function renderReportCardCanvas(data) {
 
   // 엔딩 제목
   ctx.fillStyle = "#111827";
-  ctx.font = '700 58px "NotoKR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
-  ctx.fillText(data.endingTitle, 112, 350);
+  {
+    // 도장(오른쪽)과 겹치지 않게 글자 크기를 줄여 한 줄에 맞춘다
+    const maxW = W - 112 - 400;
+    let fs = 58;
+    do {
+      ctx.font = `700 ${fs}px "NotoKR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+      fs -= 2;
+    } while (fs > 34 && ctx.measureText(data.endingTitle).width > maxW);
+    ctx.fillText(data.endingTitle, 112, 350);
+  }
 
   // 대사 말풍선
   roundRect(ctx, 108, 386, W - 216, 138, 22);

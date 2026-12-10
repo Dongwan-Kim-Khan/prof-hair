@@ -417,15 +417,14 @@ function formatCash(n) {
 
 function updateHud(force = false) {
   if (force) hudCache = {};
-  setText(dom.hudClock, "clock", formatClock(state.elapsed));
+  // 75초 타이머: 남은 초를 그대로 보여 주고, 고리도 줄어든다
   const rem = Math.max(0, state.duration - state.elapsed);
-  const remInt = Math.max(0, Math.ceil(rem));
-  const showRem = state.phase === "PLAYING" && (state.isSpurt || rem <= 20.5) && rem > 0;
-  setClass(dom.hudRem, "hudrem", "hidden", !showRem);
-  if (showRem) setText(dom.hudRem, "hudremt", `${remInt}s`);
+  const remInt = Math.max(0, Math.ceil(rem - 1e-6));
+  setText(dom.hudClock, "clock", `${remInt}초`);
+  setClass(dom.hudRem, "hudrem", "hidden", true);
 
   const prog = Math.min(1, state.elapsed / state.duration);
-  const off = String(Math.round((1 - prog) * 1000) / 10);
+  const off = String(Math.round(prog * 1000) / 10);
   if (hudCache.arc !== off) {
     hudCache.arc = off;
     dom.clockArc.style.strokeDashoffset = off;
@@ -752,10 +751,21 @@ function triggerEnding(endingId, gradeOverride = null) {
     challengeSummary,
   };
 
-  dom.endTitle.textContent = meta.title;
+  {
+    // "양심의 가책 (D0·휴강)" → 큰 제목 + 작은 둘째 줄 (한 단어가 줄 끝에서 쪼개지지 않게)
+    const m = /^(.*?)\s*\((.+)\)\s*$/.exec(meta.title);
+    dom.endTitle.textContent = m ? m[1] : meta.title;
+    if (m) {
+      const sub = document.createElement("small");
+      sub.className = "report-title-sub";
+      sub.textContent = m[2];
+      dom.endTitle.appendChild(sub);
+    }
+  }
   dom.endStamp.textContent = finalGrade;
   dom.endStamp.style.setProperty("--stamp", meta.stampColor);
   dom.endStamp.classList.toggle("long", finalGrade.length >= 3);
+  dom.endStamp.classList.toggle("zero", /0/.test(finalGrade)); // D0의 0이 알파벳 o처럼 안 보이게
   dom.endQuote.textContent = quote;
   dom.endStrands.textContent = String(state.totalPulled);
   dom.endTime.textContent = `${state.elapsed.toFixed(1)}s`;
@@ -1354,6 +1364,8 @@ window.__GAME__ = {
     return true;
   },
   getMirrorStage: () => mirror.lastStage,
+  showEnding: (id) => triggerEnding(id),
+  say: (text = "어디까지 했더라… 칠판 봐요", dur = 5) => scene3D.showProfSpeech(text, { dur }),
   setElapsed: (sec) => {
     state.elapsed = Math.max(0, Math.min(state.duration - 0.05, sec));
     if (state.elapsed >= SPURT_TIME) {
