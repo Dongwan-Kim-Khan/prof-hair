@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>교수님머리뽑기</title>
+  <meta name="description" content="75분 강의(75초) 동안 교수님 머리카락을 몰래 뽑아 성적 협상하거나 에타에 팔아치우는 얼빵한 로우폴리 3D 게임">
+  <meta name="theme-color" content="#1e2a3a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="교수님머리뽑기">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e2a3a'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='36'%3E%F0%9F%A7%91%E2%80%8D%F0%9F%8F%AB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="glCanvas"></canvas>
+
+  <!-- 뒷자리 망원경 오버레이 -->
+  <div id="scopeOverlay" class="scope-overlay hidden" aria-hidden="true">
+    <div class="scope-vignette"></div>
+    <div class="scope-reticle">
+      <span class="scope-ring"></span>
+      <span class="scope-dot"></span>
+    </div>
+    <div class="scope-hint">흔들리는 조준점을 맞춰 탭하면 3D 긴 집게팔이 출동합니다!</div>
+  </div>
+
+  <!-- 상단 도전장 배너 (?challenge=) -->
+  <div id="challengeBanner" class="challenge-banner hidden"></div>
+
+  <!-- 타이틀 화면 -->
+  <section id="titleScreen" class="screen title-screen">
+    <div class="title-card">
+      <div class="title-pill">301호 기말고사 대비 특강 · 로우폴리 3D</div>
+      <h1 class="title-logo">교수님머리뽑기</h1>
+      <p class="title-sub">
+        75분 강의(75초) 동안 안 들키고 머리카락을 몰래 뽑아<br>
+        <b>성적 협상(A+)</b>하거나 <b>에타 암시장</b>에 팔아치우세요!
+      </p>
+      <div class="title-actions">
+        <button id="enterClassBtn" class="btn-main">🚪 수업 들어가기</button>
+        <div class="title-sub-btns">
+          <button id="openDexTitleBtn" class="btn-ghost">📖 엔딩 도감 (<span id="titleDexCount">0</span>/8)</button>
+          <button id="muteTitleBtn" class="btn-ghost">🔊 소리 켜짐</button>
+        </div>
+      </div>
+      <div class="title-foot">
+        <span>최고 기록: <b id="titleBestStrands">0가닥</b></span>
+        <span>·</span>
+        <span>@dongwan.zip</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 인트로 자막 -->
+  <div id="introHint" class="intro-hint hidden">301호 강의실 문 여는 중… 끼이익—</div>
+
+  <!-- 자리 선택 HUD (3D 빈 책상 2곳 위에 투영되는 라벨) -->
+  <section id="seatOverlay" class="seat-overlay hidden">
+    <div class="seat-banner">🪑 앉을 빈 책상을 직접 탭/클릭하세요!</div>
+    <button id="seatFrontBtn" class="seat-chip front" type="button">
+      <span class="seat-chip-title">🔥 앞자리 (위험↑ · 고수익)</span>
+      <span class="seat-chip-sub">맨눈 코앞 드래그 뽑기 · 희귀 가닥↑</span>
+    </button>
+    <button id="seatBackBtn" class="seat-chip back" type="button">
+      <span class="seat-chip-title">🔭 뒷자리 (망원경 · 긴 집게팔)</span>
+      <span class="seat-chip-sub">경고 여유↑ · 손떨림 조준 스나이퍼</span>
+    </button>
+  </section>
+
+  <!-- 플레이 중 HUD -->
+  <div id="playHud" class="play-hud hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div id="clockChip" class="clock-chip">
+          <span class="clock-time" id="hudClockTime">09:00</span>
+          <span class="clock-rem" id="hudClockRem">75초 남음</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-pill" id="hudStrands">모은 가닥 <b>0</b>/50</span>
+          <span class="stat-pill cash" id="hudCash">₩0</span>
+        </div>
+        <div id="profBadge" class="prof-badge">교수님 성향 파악 중…</div>
+      </div>
+
+      <!-- 우측 상단 '표정 거울' PIP -->
+      <div class="mirror-pip">
+        <div class="mirror-head">
+          <span>표정 거울</span>
+          <button id="muteHudBtn" class="mini-icon-btn" type="button" aria-label="소리 전환">🔊</button>
+        </div>
+        <canvas id="mirrorCanvas" width="160" height="148"></canvas>
+        <div id="mirrorLabel" class="mirror-stage">1단계 · 진지·의기양양</div>
+      </div>
+    </div>
+
+    <!-- 경고 알림 스트립 -->
+    <div id="warnStrip" class="warn-strip hidden"></div>
+
+    <!-- 토스트 메시지 -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 앞자리 드래그 가이드 -->
+    <div id="pullGuide" class="pull-guide hidden"></div>
+
+    <!-- 책상 위 3D 아이패드 보조 라벨 (3D 아이패드 직접 탭도 가능) -->
+    <button id="ipadAnchorBtn" class="ipad-anchor-btn hidden" type="button">
+      📱 에타 <span id="ipadUnreadBadge" class="ipad-unread hidden">0</span>
+    </button>
+
+    <!-- 하단 조작 바 -->
+    <div class="hud-bottom">
+      <div class="item-bar" id="itemBar">
+        <button id="useQuestionBtn" class="item-pill hidden" type="button">🙋 질문 찬스 사용하기</button>
+        <span id="badgeScapegoat" class="item-tag hidden">🫵 희생양 방어×1</span>
+        <span id="badgeTweezers" class="item-tag hidden">🥢 고급 핀셋</span>
+      </div>
+
+      <div class="control-row">
+        <button id="scopeBtn" class="ctrl-btn primary hidden" type="button">🔭 망원경 켜기</button>
+        <button id="hideBtn" class="ctrl-btn danger hidden" type="button">🙈 엎드려 자는 척</button>
+        <button id="ipadBtn" class="ctrl-btn dark" type="button">📱 책상 아이패드</button>
+        <button id="earlyNegoBtn" class="ctrl-btn gold hidden" type="button">🤝 조기 협상</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 가발 벗겨짐 0.8초 긴급 QTE -->
+  <div id="wigQteOverlay" class="wig-qte hidden">
+    <div class="wig-qte-card">
+      <div class="wig-qte-title">😱 쩍—! 가발이 통째로 벗겨졌다!!</div>
+      <div class="wig-qte-bar"><i id="wigQteFill"></i></div>
+      <button id="wigReattachBtn" class="btn-main wig-btn" type="button">🧢 0.8초 안에 다시 씌우기!!</button>
+    </div>
+  </div>
+
+  <!-- 책상 위 3D 아이패드: 가짜 에브리타임 앱 모달 -->
+  <div id="etaBackdrop" class="eta-backdrop hidden">
+    <div class="ipad-frame">
+      <div class="ipad-cam"></div>
+      <div class="eta-app">
+        <header class="eta-header">
+          <div class="eta-brand">
+            <span class="eta-logo">에브리타임</span>
+            <span class="eta-campus">301호 암시장</span>
+          </div>
+          <div class="eta-header-right">
+            <span id="etaCashBadge" class="eta-cash-badge">보유 ₩0</span>
+            <button id="etaCloseBtn" class="eta-close-btn" type="button">닫기 ✕</button>
+          </div>
+        </header>
+        <div id="etaWarnBanner" class="eta-warn hidden"></div>
+        <nav class="eta-tabs">
+          <button class="eta-tab active" data-tab="market" type="button">📈 시세·판매</button>
+          <button class="eta-tab" data-tab="feed" type="button">💬 피드</button>
+          <button class="eta-tab" data-tab="shop" type="button">🛒 상점</button>
+          <button class="eta-tab" data-tab="dex" type="button">📖 도감</button>
+        </nav>
+        <main id="etaBody" class="eta-body"></main>
+      </div>
+    </div>
+  </div>
+
+  <!-- 엔딩 성적표 카드 -->
+  <section id="endingScreen" class="screen ending-screen hidden">
+    <div class="report-card">
+      <div class="report-head">
+        <div>
+          <div class="report-kicker">교수님머리뽑기 · 공식 성적표</div>
+          <h2 id="endTitle" class="report-title">A+ 수석 협상</h2>
+        </div>
+        <div id="endStamp" class="report-stamp">A+</div>
+      </div>
+
+      <p id="endQuote" class="report-quote">"자네가 교수 하게."</p>
+      <p id="endSub" class="report-sub"></p>
+
+      <div class="report-grid">
+        <div class="report-stat"><span>총 뽑은 가닥</span><b id="endStrands">0가닥</b></div>
+        <div class="report-stat"><span>버틴 시간</span><b id="endTime">0.0초</b></div>
+        <div class="report-stat"><span>에타 수익</span><b id="endCash">₩0</b></div>
+        <div class="report-stat"><span>내 최고 기록</span><b id="endBest">0가닥</b></div>
+      </div>
+
+      <div id="endChallengeResult" class="end-extra blue hidden"></div>
+      <div id="endAchievement" class="end-extra amber hidden"></div>
+      <div id="endScapegoatPost" class="end-extra rose hidden"></div>
+
+      <div class="report-actions">
+        <button id="shareChallengeBtn" class="btn-main" type="button">🔥 친구에게 도전장 보내기</button>
+        <div class="report-sub-actions">
+          <button id="savePngBtn" class="btn-secondary" type="button">📸 성적표 PNG 저장</button>
+          <button id="endDexBtn" class="btn-secondary" type="button">📖 도감 (<span id="endDexCount">0</span>/8)</button>
+        </div>
+        <button id="retryBtn" class="btn-ghost dark full" type="button">🔄 다시 수업 듣기</button>
+      </div>
+
+      <div class="report-footer">
+        <span id="endProfMeta">담당 교수</span>
+        <span>@dongwan.zip</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 아이패드·브라우저 예기치 않은 오류 안내 (평소 숨김) -->
+  <div id="errBox" class="err-box hidden"></div>
+</div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

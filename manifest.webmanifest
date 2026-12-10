@@ -1,0 +1,9 @@
+{
+  "name": "교수님머리뽑기",
+  "short_name": "교수님머리뽑기",
+  "description": "75분 강의(75초) 동안 교수님 뒤통수 머리카락을 몰래 뽑아 성적 협상하거나 에타에 파는 로우폴리 3D 게임",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#16202c",
+  "theme_color": "#1e2a3a"
+}
